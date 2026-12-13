@@ -1,0 +1,55 @@
+:root, [theme="g10"] {
+  --brand-gradient: #0f62fe, #8a3ffc, #d02670;
+  --brand-logo-fg: #ffffff;
+  --surface-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 2px 6px rgba(0,0,0,.12), 0 24px 56px rgba(0,0,0,.16);
+  --btn-bg: #262626; --btn-fg: #ffffff; --btn-hover: #393939;
+  --divider: #e0e0e0;
+  --pdf-bg: #e0e0e0;
+  --notice-shadow: 0 2px 6px rgba(0,0,0,.3);
+}
+[theme="g100"] {
+  --brand-gradient: #78a9ff, #be95ff, #ff7eb6;
+  --brand-logo-fg: #161616;
+  --surface-shadow: 0 0 0 1px rgba(255,255,255,.06), 0 2px 6px rgba(0,0,0,.5), 0 24px 56px rgba(0,0,0,.75);
+  --btn-bg: #e0e0e0; --btn-fg: #161616; --btn-hover: #c6c6c6;
+  --divider: #393939;
+  --pdf-bg: #333333;
+  --notice-shadow: 0 2px 6px rgba(0,0,0,.3);
+}
+
+body { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; }
+
+.gradient-text {
+  font-weight: 600;
+  background: linear-gradient(90deg, var(--brand-gradient));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.logo {
+  flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, var(--brand-gradient)); color: var(--brand-logo-fg);
+  font: italic 400 18px/1 Georgia, 'Times New Roman', serif;
+}
+.logo.big { width: 32px; height: 32px; font-size: 22px; }
+
+.btn-main.bx--btn { background: var(--btn-bg); color: var(--btn-fg); border: 0; }
+.btn-main.bx--btn:hover { background: var(--btn-hover); }
+.btn-main.bx--btn:active { background: var(--btn-hover); }
+.btn-main.bx--btn:focus { box-shadow: inset 0 0 0 2px var(--cds-focus), inset 0 0 0 3px var(--btn-bg); border: 0; }
+.btn-main.bx--btn .bx--btn__icon { fill: var(--btn-fg); }
+.btn-main.bx--btn:disabled { background: var(--cds-layer-accent-01); color: var(--cds-text-helper); }
+.btn-main.bx--btn:disabled .bx--btn__icon { fill: var(--cds-text-helper); }
+
+.bx--header { border-bottom-color: var(--divider); }
+.bx--header__name { padding: 0 16px; gap: 8px; font-weight: 600; letter-spacing: 0; }
+.bx--header__name .bx--header__name--prefix { display: none; }
+
+.page {
+  max-width: 448px;
+  margin: 0 auto;
+  padding: 96px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.page h1 { font-size: 32px; font-weight: 300; line-height: 40px; }
+.page .sub { color: var(--cds-text-secondary); }

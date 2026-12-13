@@ -1,8 +1,11 @@
 import { Hono } from "hono";
 import { serve } from "@hono/node-server";
-import postgres from "postgres";
+import { db, migrateDb, sql } from "./db/index.ts";
+import { users } from "./db/schema.ts";
+import { TOS_VERSION, authenticated, findUser, requireUser, type Identity } from "./auth.ts";
 
-const sql = postgres(process.env.DATABASE_URL ?? "", { max: 5 });
+await migrateDb();
+
 const app = new Hono();
 
 app.get("/healthz", (c) => c.text("ok"));
@@ -16,14 +19,33 @@ app.get("/readyz", async (c) => {
   }
 });
 
-app.get("/api/status", async (c) => {
-  try {
-    const [row] = await sql`select current_setting('server_version') as version`;
-    return c.json({ api: "ok", version: process.env.APP_VERSION ?? "dev", postgres: row.version });
-  } catch (e) {
-    return c.json({ api: "ok", version: process.env.APP_VERSION ?? "dev", postgres: null, error: String(e) }, 503);
-  }
+const api = new Hono<{ Variables: { identity: Identity } }>().basePath("/api");
+api.use("*", authenticated);
+
+api.get("/me", async (c) => {
+  const identity = c.get("identity");
+  const user = await findUser(identity.sub);
+  if (user) return c.json({ signedUp: true, user: { id: user.id, name: user.name } });
+  return c.json({ signedUp: false, suggestedName: identity.name, tosVersion: TOS_VERSION });
 });
+
+api.post("/signup", async (c) => {
+  const identity = c.get("identity");
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name || name.length > 80) return c.json({ error: "name must be 1 to 80 characters" }, 400);
+  if (body.tosVersion !== TOS_VERSION) return c.json({ error: "accept the current terms" }, 400);
+  const accepted = { tosVersion: TOS_VERSION, tosAcceptedAt: new Date() };
+  await db
+    .insert(users)
+    .values({ id: identity.sub, name, email: identity.email, ...accepted })
+    .onConflictDoUpdate({ target: users.id, set: { name, email: identity.email, ...accepted } });
+  return c.json({ signedUp: true, user: { id: identity.sub, name } });
+});
+
+api.use("*", requireUser);
+
+app.route("/", api);
 
 const server = serve({ fetch: app.fetch, port: 3000 }, (i) => console.log(`api on :${i.port}`));
 

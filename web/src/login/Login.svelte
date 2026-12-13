@@ -1,0 +1,34 @@
+<script lang="ts">
+  import { Button } from 'carbon-components-svelte';
+  import LogoGithub from 'carbon-icons-svelte/lib/LogoGithub.svelte';
+  import UserIcon from 'carbon-icons-svelte/lib/User.svelte';
+  import { loginWith } from '../lib/auth';
+  import AuthLayout from './AuthLayout.svelte';
+  import LogoGoogle from './LogoGoogle.svelte';
+  import LogoMicrosoft from './LogoMicrosoft.svelte';
+
+  export let theme: 'g10' | 'g100';
+  export let onToggleTheme: () => void;
+
+  const dev = import.meta.env.DEV;
+</script>
+
+<AuthLayout {theme} {onToggleTheme}>
+  <h2>Welcome</h2>
+  <p class="sub">Log in or create your account in one click.</p>
+
+  <div class="providers">
+    <Button kind="tertiary" icon={LogoGoogle} class="full" on:click={() => loginWith('google')}>Continue with Google</Button>
+    <Button kind="tertiary" icon={LogoGithub} class="full" on:click={() => loginWith('github')}>Continue with GitHub</Button>
+    <Button kind="tertiary" icon={LogoMicrosoft} class="full" on:click={() => loginWith('microsoft')}>Continue with Microsoft</Button>
+    {#if dev}
+      <Button kind="ghost" icon={UserIcon} class="full" on:click={() => loginWith('dev')}>Continue as test user (dev only)</Button>
+    {/if}
+  </div>
+
+  <p class="hint"><a href="/terms">Terms of Service</a> · <a href="/privacy">Privacy Policy</a></p>
+</AuthLayout>
+
+<style>
+  .providers { display: flex; flex-direction: column; gap: 8px; }
+</style>
