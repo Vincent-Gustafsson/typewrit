@@ -4,8 +4,10 @@ import { db, migrateDb, sql } from "./db/index.ts";
 import { users } from "./db/schema.ts";
 import { TOS_VERSION, authenticated, findUser, requireUser, type Identity } from "./auth.ts";
 import { projectsApi } from "./projects.ts";
+import { closeStalePresence, collab } from "./collab.ts";
 
 await migrateDb();
+await closeStalePresence();
 
 const app = new Hono();
 
@@ -50,9 +52,12 @@ api.route("/projects", projectsApi);
 app.route("/", api);
 
 const server = serve({ fetch: app.fetch, port: 3000 }, (i) => console.log(`api on :${i.port}`));
+await collab.listen();
+console.log("collab on :3001");
 
 process.on("SIGTERM", () => {
   server.close(async () => {
+    await collab.destroy();
     await sql.end({ timeout: 5 });
     process.exit(0);
   });

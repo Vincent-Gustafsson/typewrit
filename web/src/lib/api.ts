@@ -1,6 +1,6 @@
 import { getToken } from './auth';
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${await getToken()}`);
   const res = await fetch(`/api${path}`, { ...init, headers });
@@ -8,8 +8,15 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
     throw Object.assign(new Error(body?.error ?? `${init.method ?? 'GET'} /api${path}: ${res.status}`), { status: res.status });
   }
+  return res;
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await request(path, init);
   return res.status === 204 ? (undefined as T) : res.json();
 }
+
+export const apiBytes = async (path: string) => new Uint8Array(await (await request(path)).arrayBuffer());
 
 export const json = (method: string, body: unknown): RequestInit => ({
   method,

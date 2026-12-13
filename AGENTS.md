@@ -22,7 +22,13 @@ An Overleaf-style editor for short university reports, for me and possibly class
 - ✅ Local Keycloak (headless, OAuth only) with the fake provider for tests.
 - ✅ Login end to end: login page, `/welcome` sign-up, home placeholder, logout (see "Auth" below).
 - ✅ Projects: table with a type, API, the old home page (welcome animation, project table) with a type choice in New project (see "Projects" below). `/p/:id` is a placeholder.
-- Next: the editor (files, Monaco, the preview for each type).
+- **Now: the editor**, in stages, each approved on its own:
+  1. ✅ Editor shell + files (see "Editor" below): the old project page 1:1 (file tree | Monaco | preview), the project's files as one Yjs document synced by Hocuspocus (as in typewrit-old; `yjs`, `y-monaco`, Hocuspocus approved), uploads. `presence` rows from Hocuspocus's connect/disconnect hooks.
+  2. LaTeX: server compile (TeX Live, latexmk), PDF preview, error log, Download PDF. **Every compile logged in `compiles`.**
+  3. Typst: typst.ts in a Web Worker, SVG pages, PDF export, packages and fonts through our server.
+  4. Markdown: the web-page preview (markdown-it + KaTeX), sync scroll.
+  5. Sharing and collaboration: share dialog, live cursors, who's here. Download project (.zip) in 1 or 5.
+- After the editor: the rest of "Metrics and analytics" below (countries, rollups, retention), the admin site, Umami, GDPR pages and actions.
 
 **Roadmap, maybe later:** an "Export to PDF / Word" for Markdown through Pandoc on the server (or Typst with [cmarker](https://typst.app/universe/package/cmarker) + mitex, browser-side, needs Typst 0.15).
 
@@ -50,19 +56,22 @@ keycloak/import/ # realms imported on Keycloak's first start: typewrit, dev-idp
 server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/index.ts   # routes; runs the migrations at startup
   src/auth.ts    # token check, requireUser, TOS_VERSION
-  src/projects.ts # /api/projects: list, get, create, rename, delete
+  src/projects.ts # /api/projects: list, get, create, rename / main file, delete, blobs (uploads)
+  src/collab.ts  # Hocuspocus (port 3001): auth, the Yjs document in `documents`, new-project templates, presence rows
+  src/files.ts   # PROJECTS_DIR paths (blobs), safePath
   src/db/        # Drizzle schema + generated SQL migrations
 web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for compose, default stage nginx with the static build
   src/App.svelte # theme, tiny router: /callback, /terms, /privacy, else login / sign-up / (header +) home
   src/login/     # AuthLayout (the old login page's hero + panel), Login, Signup, SkewedApp + MiniEditor (the demo card), LogoGoogle/LogoMicrosoft (Carbon has no such icons)
   src/home/      # Projects (the home page: welcome, search, table, New project), Welcome (the typed-name animation)
+  src/project/   # the editor page, loaded lazily: Project (panes, Hocuspocus), Editor (Monaco + y-monaco), FileTree, FilePreview, QuickOpen (Ctrl+E)
   src/Doc.svelte # placeholder Terms / Privacy
   src/lib/       # auth.ts (oidc-client-ts), api.ts (fetch with the token), latex-language.ts + monaco-theme.ts (from typewrit-old), latex-lite.ts (the demo's toy preview)
 ```
 
 ## Dev
 
-`docker compose up --watch`, then http://localhost:8173 (Vite proxies `/api` to the server, `/realms` and `/resources` to Keycloak). Port 8173 because Windows reserves 5141–5240. Credentials in `compose.yaml` are dev-only. Volume: `typewrit_postgres` (app and Keycloak databases).
+`docker compose up --watch`, then http://localhost:8173 (Vite proxies `/api` to the server's port 3000, `/collab` (WebSocket) to its port 3001, `/realms` and `/resources` to Keycloak). Port 8173 because Windows reserves 5141–5240. Credentials in `compose.yaml` are dev-only. Volumes: `typewrit_postgres` (app and Keycloak databases), `typewrit_projects` (the server's `PROJECTS_DIR`, `/data/projects`: uploads).
 
 - **The user runs `docker compose up --watch`** in their own terminal. The agent works with the running stack (logs, exec, requests) and only restarts or rebuilds a single service when a change needs it, saying so. If the stack isn't running, ask the user to start it.
 - A plain `docker compose up -d` doesn't rebuild: after changing `vite.config.ts`, `package.json` or a Dockerfile, use `--build` (or `--watch`, which rebuilds on those files).
@@ -99,7 +108,7 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
   - The display name is ours: nothing overwrites it from the token later.
 - **`users`**: `id` (Keycloak `sub`), `name`, `email` (may repeat: no account linking), `tos_version`, `tos_accepted_at`, `created_at`. Raising `TOS_VERSION` sends everyone back to `/welcome` (the sign-up page, shown at whatever URL they opened).
 - `/terms` and `/privacy` are placeholders (`Doc.svelte`) until the real texts exist.
-- Server env (compose): `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID`.
+- Server env (compose): `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID`, `PROJECTS_DIR`.
 - Theme: cookie `typewrit-theme` (`g10` / `g100`), else the OS; `index.html` sets it before CSS loads; the header toggles it.
 - **Design rule:** screens copy typewrit-old's design exactly (its components, CSS and `design/DESIGN.md` in `../typewrit-old`); only what new features need changes. List the deliberate differences when porting.
 - **Login and sign-up** = the old Keycloakify login page (`keycloak-theme/src/login/pages/Auth.svelte`), ported 1:1 into `login/AuthLayout.svelte`: left hero on the page colour (brand 32 px, "Writing reports can be **fun.**" 56/64 px light, the pitch, the demo card with real Monaco and the fake PDF, rising in once Monaco has drawn), right panel on `--cds-layer-01` with the theme toggle (48 px, top right) and a 400 px column; below 1000 px only the panel. Differences, because login is OAuth only: no email/password form, no Log in | Register switch, no "or with email", no remember me / forgot password; instead h2 "Welcome", full-width tertiary provider buttons (+ the dev-only test user) and the Terms/Privacy links. The sign-up page (`/welcome`, new) uses the same layout: h2 "Nice to meet you", the 48 px name field on `--cds-field-02`, the ToS checkbox, the 56 px `.btn-main` "Start writing". No app header on these pages.
@@ -127,18 +136,55 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
   - **Typst:** **only in the browser**, with [typst.ts](https://github.com/Myriad-Dreamin/typst.ts) in a Web Worker. The pages render as SVG in the same preview panel, and PDF export also happens in the browser.
     - No server compile for now. Collaboration only syncs the text; each browser compiles its own copy.
     - The `typst` CLI goes on the server only if a feature needs it later (thumbnails, PDF links that work without the editor).
-  - **Markdown:** the preview panel is a **rendered web page** (no pages, no zoom); the rest of the editor UI is the same. **No PDF and no "finished document":** the Markdown itself is the product. URL images work (the browser loads them; whether through our server for privacy is decided with the editor).
-  - One Typst version for everything (typst.ts 0.7.0 = Typst 0.14.2; 0.8.0 = Typst 0.15, a release candidate as of Dec 2026).
+  - **Markdown:** the preview panel is a **rendered web page** (no pages, no zoom); the rest of the editor UI is the same. **No PDF and no "finished document":** the Markdown itself is the product. URL images work: the browser loads them directly, no proxy (the authors chose them; the privacy policy mentions it; a future CSP needs `img-src *`).
+  - Markdown rendering (approved): `markdown-it` 15 with **raw HTML off** (collaborators can't inject scripts), `@mdit/plugin-footnote`, `@mdit/plugin-tasklist`, `@mdit/plugin-katex` (KaTeX 0.19, fonts served by us). Code blocks coloured with Monaco's `colorize`. markdown-it's source line maps drive sync scroll / click-to-source. Loaded only for Markdown projects.
+  - Typst (approved): typst.ts **`0.8.0-rc4` pinned exactly** (= Typst 0.15; compiler and renderer packages on the same version); move to 0.8.0 final when released. One Typst version for everything.
 - **Downloads**, two separate, clearly labelled actions:
   - **"Download PDF"**: in the preview toolbar, for LaTeX and Typst only.
   - **"Download project (.zip)"**: in the project menu and the home page's ⋮ menu, for all three types (sources and uploaded images; URL images stay URLs).
   - Typst packages and fonts come from our server (proxied or self-hosted), never straight from third parties (GDPR).
 
+## Editor
+
+- `/p/:id` = typewrit-old's project page: file tree (Carbon `Splitter`, 232 px, folds to a 48 px rail; width and folded remembered) | editor | preview (split and side swap remembered). Header shows the project name.
+- **Files = one Yjs document per project** (`Y.Map` "files": path → `Y.Text`, or `{ blob, size }` for uploads), served by Hocuspocus at `/collab` (port 3001, same process as the API), stored in `documents` (bytea). Hocuspocus only lets in signed-up project members (token checked like the API). A new project gets its main file from a template per type.
+- Uploads: `POST /api/projects/:id/blobs` (20 MB max) stores the bytes in `PROJECTS_DIR/<id>/.typewrit/blobs/<sha256>`; the document refers to them. Text-like extensions (`.tex`, `.typ`, `.md`, `.bib`, `.csv`…) are imported as text instead.
+- File tree: new file / folder, upload (button or drop), rename, move by dragging, delete, "Set as main file" (files with the type's extension). Monaco: one model per file (undo and scroll per file), LaTeX highlighting for `.tex` and friends, Markdown for `.md`, plain text otherwise (Typst comes with stage 3). Gear menu: minimap, word wrap, text size. Ctrl+E: go to file. Ctrl+S does nothing (everything saves as you type).
+- `presence`: a row per connection (connected / disconnected); rows left open by a stopped server are closed at the next start.
+- **Toolbar and symbol palette for all three types** (typewrit-old's were LaTeX only; same design), chosen by the open file's kind (`lib/kits.ts`; `.tex` → LaTeX, `.typ` → Typst, `.md` → Markdown, other files get none):
+  - Toolbar: undo/redo, text style (LaTeX: Section…Paragraph; Typst `=`…`====`; Markdown `#`…`####`), bold/italic (Ctrl+B / Ctrl+I: `\textbf{}` / `*…*` / `**…**`), math, symbols, link, cross-reference and citation (not in Markdown), figure, table, lists, find, and "…" with the rest of the templates (Typst: page break; Markdown: quote, code block, task list, horizontal line). Templates are Monaco snippets: Tab from box to box. They're also in the command palette (F1) as "Insert: …". LaTeX templates and symbols add their package to the preamble (`usePackage`).
+  - Symbol palette (`lib/symbols.ts`, ~180 symbols, open/closed remembered): LaTeX commands for LaTeX and Markdown (KaTeX), Typst names for Typst, taken from Typst 0.15's own symbol list (codex 0.3.0; a character with no name is inserted as itself).
+  - Typst highlighting: a small Monarch tokenizer (`lib/typst-language.ts`), the same colours as LaTeX.
+- Not yet (their stages): compiling and the preview, LaTeX completion and error markers (2), Typst compiling (3), Markdown preview (4), cursors, avatars, Share (5). PDF uploads show as a download until the PDF viewer exists.
+
+## Metrics and analytics (decided, from typewrit-old's "Next version")
+
+- **Metrics in Postgres, not Prometheus.** The questions are per user and project (SQL), not time series.
+  - `compiles`: project, triggered by (user), started, `duration_ms`, ok, engine, pages, timed out. One insert per server compile (LaTeX). Percentiles with `percentile_cont`.
+    - Open: Typst compiles run in the browser, so the server never sees them. Suggestion: the browser reports them (duration, ok, pages) in batches, into the same table with a `where` column (`server` / `browser`). Decide in editor stage 3.
+  - `presence`: user, project, connected, disconnected (Hocuspocus hooks). **No country.** Gives daily/weekly/monthly active users, session length, collaborators per project. "Online now" comes from Hocuspocus's open connections in memory.
+  - **Countries without tracking people:** a user's country is never stored with their id beyond one period, or the rows become a per-person travel log. The country comes from Cloudflare's `CF-IPCountry` header (no IP stored, no geo database; empty locally; trustworthy only because the server is reachable through the tunnel alone).
+    - `country_seen`: period (day / week / month), country, hash(user id + that period's salt). Counts distinct active users per country per period. The salt is deleted when the period ends, so the table is anonymous from then on (kept forever).
+    - Sign-ups per country: a counter per country and month, incremented at sign-up. Users have no country field.
+    - Given up on purpose: anything that follows one person's country over time.
+  - **Storage use:** per project (the Yjs document's size in `documents` + its blobs on disk), per user (the projects they own) and in total (database and `PROJECTS_DIR`). Sampled nightly into a table (project, bytes in documents, bytes in blobs, number of files, date) so growth shows over time; the admin site shows the biggest projects and users and the total against the volume's size. Later maybe quotas (the admin site's settings).
+  - Later `events` (user, name, props jsonb, time) for feature usage (toolbar, symbol palette…), sent in batches to `/api/events`.
+  - **Retention:** detailed rows (`presence`, `compiles`, `events`) are kept 24 months (two academic years), then deleted. Before that, a nightly job rolls them up into `daily_stats` (no user ids, kept forever): active users, sessions, new users, compiles, compile times, with **weekly and monthly** distinct counts computed while the rows still exist (daily counts don't add up). Choose the rollup's columns generously: old data only answers the questions it has columns for.
+- **Admin site** in the app at `/admin` (users get a `role`; the API checks it). Our own dashboard, no Grafana; charts with **Carbon Charts** (Svelte). Shows activity as totals, never as one person's timeline.
+  - Overview: online now, active users, compiles per day, compile time p50/p95, failure rate, disk.
+  - Users: search, last active, block, delete.
+  - Projects: size, compiles, members, last error (not the contents).
+  - Settings: registration open or invite-only, quotas.
+- **Umami** (self-hosted, its own database on our Postgres) for **visits only**: page views, referrers, countries, browsers and devices, landing pages, how many visitors become users. Anonymous and cookieless. Not for app usage (that's our tables). No `umami.identify`. Automatic tracking off (`data-auto-track="false"`); `App.svelte`'s router reports each page with the **route, not the URL** (`/p/:id`, never a project id). Umami custom events only for anonymous visit questions (e.g. a landing-page button), never with ids.
+- **GDPR:** analytics first-party, in our database, no cookies beyond the strictly necessary (session, theme), so no consent banner. Still needed: privacy policy and terms (list Umami and every other service), delete my account (everything, blobs and events too), download my data (projects as a zip), retention periods, EU hosting if possible, only name and email from the providers. The privacy policy is linked, not accepted (account data is processed because the service needs it, not by consent).
+  - Keycloak keeps a user from the first login even if `/welcome` is never finished: a cleanup job deletes Keycloak users without a `users` row after a few days (Keycloak admin API).
+- Suggested, not decided: nightly backups of Postgres and the projects volume, GlitchTip (browser errors), Uptime Kuma.
+
 ## Server basics
 
 - `GET /healthz`: liveness, answers without touching the database (a database outage must not restart the pod).
 - `GET /readyz`: readiness, `select 1` against Postgres; 503 takes the pod out of the Service without restarting it.
-- Closes cleanly on SIGTERM. Production web image: `nginx-unprivileged` on port 8080, `/healthz`, SPA fallback to `index.html`, `/assets/` cached forever. No `/api` proxy in nginx: in production the **ingress** routes `/api` to the server.
+- Closes cleanly on SIGTERM. Production web image: `nginx-unprivileged` on port 8080, `/healthz`, SPA fallback to `index.html`, `/assets/` cached forever. No `/api` proxy in nginx: in production the **ingress** routes `/api` to the server's port 3000 and `/collab` (WebSocket) to its port 3001.
 
 ## Deployment (decided)
 
