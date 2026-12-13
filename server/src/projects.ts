@@ -85,6 +85,7 @@ projectsApi.patch("/:id", async (c) => {
   const id = c.req.param("id");
   const role = await roleIn(id, c.get("user").id);
   if (!role) return c.json({ error: "not found" }, 404);
+  if (role === "viewer") return c.json({ error: "you can only view this project" }, 403);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const set: { name?: string; mainFile?: string } = {};
   if (body.name !== undefined) {
@@ -119,7 +120,9 @@ projectsApi.post(
   bodyLimit({ maxSize: MAX_UPLOAD, onError: (c) => c.json({ error: "files can be at most 20 MB" }, 413) }),
   async (c) => {
     const id = c.req.param("id");
-    if (!(await roleIn(id, c.get("user").id))) return c.json({ error: "not found" }, 404);
+    const role = await roleIn(id, c.get("user").id);
+    if (!role) return c.json({ error: "not found" }, 404);
+    if (role === "viewer") return c.json({ error: "you can only view this project" }, 403);
     const data = new Uint8Array(await c.req.arrayBuffer());
     const blob = createHash("sha256").update(data).digest("hex");
     await mkdir(dirname(blobPath(id, blob)), { recursive: true });

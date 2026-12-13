@@ -50,9 +50,11 @@ export const collab = new Server<Context>({
   quiet: true,
   stopOnSignals: false,
 
-  async onAuthenticate({ token, documentName }) {
+  async onAuthenticate({ token, documentName, connectionConfig }) {
     const user = await findUser((await verifyToken(token)).sub);
-    if (!user || !(await roleIn(documentName, user.id))) throw new Error("not a member of this project");
+    const role = user && (await roleIn(documentName, user.id));
+    if (!role) throw new Error("not a member of this project");
+    connectionConfig.readOnly = role === "viewer";
     return { user };
   },
 
@@ -116,6 +118,35 @@ const notifyAll = (document: { broadcastStateless(msg: string): void }) => (msg:
 
 // Connections that were open when the server last stopped
 export const closeStalePresence = () => db.update(presence).set({ disconnectedAt: sql`now()` }).where(isNull(presence.disconnectedAt));
+
+/** The project's files: from the open document, else from the database */
+export async function projectFiles(projectId: string) {
+  let doc: Y.Doc | undefined = collab.hocuspocus.documents.get(projectId);
+  if (!doc) {
+    const [row] = await db.select({ state: documents.state }).from(documents).where(eq(documents.projectId, projectId));
+    doc = new Y.Doc();
+    if (row) Y.applyUpdate(doc, row.state);
+    else {
+      const [p] = await db.select().from(projects).where(eq(projects.id, projectId));
+      if (p) doc.getMap("files").set(p.mainFile, new Y.Text(templates[p.type])); // never opened yet
+    }
+  }
+  return [...doc.getMap<Y.Text | { blob: string; size: number }>("files").entries()];
+}
+
+/** A member's role changed (read-only follows at once) or they were removed (their connections close) */
+export function memberChanged(projectId: string, userId: string, role: string | null) {
+  for (const connection of collab.hocuspocus.documents.get(projectId)?.getConnections() ?? []) {
+    if ((connection.context as Context).user.id !== userId) continue;
+    if (role) {
+      connection.readOnly = role === "viewer";
+      connection.sendStateless(JSON.stringify({ type: "project" }));
+    } else {
+      connection.sendStateless(JSON.stringify({ type: "removed" }));
+      connection.close();
+    }
+  }
+}
 
 /** Tells everyone who has the project open, e.g. { type: "project" } after a rename */
 export function tellProject(projectId: string, msg: { type: string }) {

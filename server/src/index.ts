@@ -5,6 +5,7 @@ import { users } from "./db/schema.ts";
 import { TOS_VERSION, authenticated, findUser, requireUser, type Identity } from "./auth.ts";
 import { projectsApi } from "./projects.ts";
 import { typstApi } from "./typst.ts";
+import { invitesApi, sharingApi } from "./sharing.ts";
 import { closeStalePresence, collab } from "./collab.ts";
 
 await migrateDb();
@@ -49,6 +50,8 @@ api.post("/signup", async (c) => {
 
 api.use("*", requireUser);
 api.route("/projects", projectsApi);
+api.route("/projects", sharingApi);
+api.route("/invites", invitesApi);
 api.route("/typst", typstApi);
 
 app.route("/", api);

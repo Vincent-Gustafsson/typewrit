@@ -28,8 +28,11 @@ export type Me =
   | { signedUp: true; user: { id: string; name: string } }
   | { signedUp: false; suggestedName: string; tosVersion: number };
 
+export type Role = 'owner' | 'editor' | 'viewer';
+export type Member = { id: string; name: string; role: Role };
+export type Invite = { role: 'editor' | 'viewer'; token: string };
 export type ProjectType = 'latex' | 'typst' | 'markdown';
 export type Project = {
   id: string; name: string; type: ProjectType; engine: string | null; mainFile: string; updatedAt: string;
-  role: 'owner' | 'editor'; owner?: string; members?: number;
+  role: Role; owner?: string; members?: number;
 };

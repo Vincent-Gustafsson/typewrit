@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Theme, Header, HeaderUtilities, HeaderGlobalAction, InlineLoading, InlineNotification } from 'carbon-components-svelte';
+  import { Theme, Header, HeaderUtilities, HeaderGlobalAction, InlineLoading, InlineNotification, Link } from 'carbon-components-svelte';
+  import ArrowLeft from 'carbon-icons-svelte/lib/ArrowLeft.svelte';
   import Logout from 'carbon-icons-svelte/lib/Logout.svelte';
   import Light from 'carbon-icons-svelte/lib/Light.svelte';
   import Asleep from 'carbon-icons-svelte/lib/Asleep.svelte';
@@ -18,6 +19,7 @@
   }
 
   const docs: Record<string, string> = { '/terms': 'Terms of Service', '/privacy': 'Privacy Policy' };
+  let path = location.pathname; // read again after login: Keycloak's redirect back puts the page you came from here
   const doc = docs[location.pathname];
 
   let state: 'loading' | 'out' | 'in' | 'error' = 'loading';
@@ -36,6 +38,7 @@
     currentUser()
       .then(async (user) => {
         if (!user) return (state = 'out');
+        path = location.pathname;
         [me] = await Promise.all([api<Me>('/me'), fonts]);
         welcome = justLoggedIn || !sessionStorage.getItem('typewrit-welcomed');
         state = 'in';
@@ -55,7 +58,21 @@
   }
   $: if (me?.signedUp && welcome) sessionStorage.setItem('typewrit-welcomed', '1');
 
-  const projectId = location.pathname.match(/^\/p\/([^/]+)$/)?.[1];
+  $: projectId = path.match(/^\/p\/([^/]+)$/)?.[1];
+
+  // /join/<token>: an invite link. Joins the project (after login and sign-up, if needed), then opens it.
+  let joinError = '';
+  $: joinToken = path.match(/^\/join\/([\w-]+)$/)?.[1];
+  $: if (me?.signedUp && joinToken) join(joinToken);
+  async function join(token: string) {
+    try {
+      const { projectId } = await api<{ projectId: string }>(`/invites/${token}`, { method: 'POST' });
+      history.replaceState(null, '', `/p/${projectId}`);
+      path = location.pathname;
+    } catch (e) {
+      joinError = (e as Error).message;
+    }
+  }
   let project: Project | undefined;
   // Monaco and the editor are big: only load them on a project's page
   const loadProject = () => import('./project/Project.svelte').then((m) => m.default);
@@ -74,6 +91,7 @@
     <svelte:fragment slot="platform"><span class="logo" aria-hidden="true">∂</span>typewrit</svelte:fragment>
     {#if project}<span class="divider" aria-hidden="true"></span><span class="crumb">{project.name}</span>{/if}
     <HeaderUtilities>
+      <div id="header-tools"></div> <!-- a page's own tools (the project page: who's here, Share) -->
       <HeaderGlobalAction iconDescription={dark ? 'Light theme' : 'Dark theme'} tooltipAlignment="end" icon={dark ? Light : Asleep} on:click={toggleTheme} />
       {#if me?.signedUp}
         <HeaderGlobalAction iconDescription="Log out" tooltipAlignment="end" icon={Logout} on:click={logout} />
@@ -88,12 +106,21 @@
       <div class="narrow-page"><InlineLoading description="Logging you in…" /></div>
     {:else if state === 'error'}
       <div class="narrow-page"><InlineNotification kind="error" lowContrast hideCloseButton title="Something went wrong" subtitle={error} /></div>
+    {:else if me?.signedUp && joinToken}
+      <div class="narrow-page">
+        {#if joinError}
+          <InlineNotification kind="info" lowContrast hideCloseButton title="Can't join" subtitle={joinError} />
+          <Link href="/" icon={ArrowLeft}>All projects</Link>
+        {:else}
+          <InlineLoading description="Joining the project…" />
+        {/if}
+      </div>
     {:else if me?.signedUp && projectId}
       {#await loadProject() then ProjectPage}
         <ProjectPage id={projectId} {theme} user={me.user} onproject={(p) => (project = p)} />
       {/await}
     {:else if me?.signedUp}
-      <Projects name={me.user.name} {welcome} />
+      <Projects user={me.user} {welcome} />
     {/if}
   </main>
 {/if}
@@ -102,6 +129,7 @@
   main {
     padding-top: 48px;
   }
+  #header-tools { display: flex; align-items: center; }
   .divider { flex: none; width: 1px; height: 20px; background: var(--divider); }
   .crumb {
     padding-left: 16px; font-size: 14px; color: var(--cds-text-secondary);
