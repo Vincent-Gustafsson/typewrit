@@ -57,9 +57,8 @@
 
   const projectId = location.pathname.match(/^\/p\/([^/]+)$/)?.[1];
   let project: Project | undefined;
-  $: if (projectId && me?.signedUp && !project) {
-    api<Project>(`/projects/${projectId}`).then((p) => (project = p)).catch((e) => (error = String(e)));
-  }
+  // Monaco and the editor are big: only load them on a project's page
+  const loadProject = () => import('./project/Project.svelte').then((m) => m.default);
 
   $: inApp = !!doc || state === 'error' || (state === 'loading' && slow) || !!me?.signedUp;
 </script>
@@ -90,13 +89,9 @@
     {:else if state === 'error'}
       <div class="page"><InlineNotification kind="error" lowContrast hideCloseButton title="Something went wrong" subtitle={error} /></div>
     {:else if me?.signedUp && projectId}
-      <div class="page">
-        {#if error}
-          <InlineNotification kind="error" lowContrast hideCloseButton title="Couldn't open the project" subtitle={error} />
-        {:else if project}
-          <p>The editor comes next. <a href="/">Back to your projects</a></p>
-        {/if}
-      </div>
+      {#await loadProject() then ProjectPage}
+        <ProjectPage id={projectId} {theme} user={me.user} onproject={(p) => (project = p)} />
+      {/await}
     {:else if me?.signedUp}
       <Projects name={me.user.name} {welcome} />
     {/if}

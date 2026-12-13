@@ -9,11 +9,14 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@hocuspocus/extension-database": "^4.10.0",
+    "@hocuspocus/server": "^4.10.0",
     "@hono/node-server": "^2.1.11",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.0",
     "jose": "^6.3.1",
-    "postgres": "^3.4.11"
+    "postgres": "^3.4.11",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@types/node": "^24",

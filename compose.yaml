@@ -47,6 +47,9 @@ services:
       OIDC_ISSUER: http://localhost:8173/realms/typewrit
       OIDC_JWKS_URL: http://keycloak:8080/realms/typewrit/protocol/openid-connect/certs
       OIDC_CLIENT_ID: typewrit-web
+      PROJECTS_DIR: /data/projects
+    volumes:
+      - projects:/data/projects
     depends_on:
       db: { condition: service_healthy }
     develop:
@@ -67,3 +70,4 @@ services:
 
 volumes:
   postgres:
+  projects:

@@ -1,0 +1,13 @@
+import { join, posix } from "node:path";
+
+const root = process.env.PROJECTS_DIR ?? "/data/projects";
+
+export const projectDir = (id: string) => join(root, id);
+// Uploads by the SHA-256 of their content; the Yjs document only refers to them
+export const blobPath = (id: string, blob: string) => join(root, id, ".typewrit", "blobs", blob);
+
+/** A file path from the document, if it's relative and stays inside the project */
+export function safePath(path: string) {
+  const p = posix.normalize(path);
+  return p && p !== "." && !p.startsWith("/") && !p.startsWith("..") && !p.startsWith(".typewrit") ? p : null;
+}

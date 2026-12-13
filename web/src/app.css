@@ -53,3 +53,19 @@ body { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; }
 }
 .page h1 { font-size: 32px; font-weight: 300; line-height: 40px; }
 .page .sub { color: var(--cds-text-secondary); }
+
+.bx--overflow-menu-options__option--danger .bx--overflow-menu-options__btn { color: var(--cds-support-error); }
+.bx--overflow-menu-options__option--danger .bx--overflow-menu-options__btn:hover,
+.bx--overflow-menu-options__option--danger .bx--overflow-menu-options__btn:focus { color: var(--cds-text-on-color); }
+
+/* The editor page's pane toolbars: 48px, a divider below, 40x40 icon buttons with 18px icons */
+.pane-bar {
+  display: flex; align-items: center; height: 48px; flex: none; min-width: 0;
+  padding-left: 16px; border-bottom: 1px solid var(--divider); white-space: nowrap;
+}
+.pane-bar .label { font-size: 14px; color: var(--cds-text-secondary); overflow: hidden; text-overflow: ellipsis; }
+.pane-bar .bx--btn--icon-only {
+  flex: none; width: 40px; height: 40px; min-height: 40px; padding: 0; justify-content: center; align-items: center;
+}
+.pane-bar .bx--btn--icon-only .bx--btn__icon { width: 18px; height: 18px; }
+.pane-bar .sep { flex: none; width: 1px; height: 24px; margin: 0 8px; background: var(--divider); }
