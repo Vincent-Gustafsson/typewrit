@@ -10,11 +10,17 @@
         var m = document.cookie.match(/(?:^|; )typewrit-theme=(g10|g100)(?:;|$)/);
         var dark = m ? m[1] === 'g100' : matchMedia('(prefers-color-scheme: dark)').matches;
         document.documentElement.setAttribute('theme', dark ? 'g100' : 'g10');
+        if (location.pathname === '/callback' && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('curtain');
       })();
     </script>
     <style>
       :root[theme='g10'] { background: #f4f4f4; }
       :root[theme='g100'] { background: #161616; }
+      :root.curtain::after {
+        content: ''; position: fixed; inset: 0; z-index: 9000; pointer-events: none;
+        background: #000; opacity: 0.8; transition: opacity 0.6s ease-out;
+      }
+      :root.curtain.lift::after { opacity: 0; }
     </style>
   </head>
   <body>

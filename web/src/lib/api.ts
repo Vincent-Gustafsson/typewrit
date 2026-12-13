@@ -20,3 +20,9 @@ export const json = (method: string, body: unknown): RequestInit => ({
 export type Me =
   | { signedUp: true; user: { id: string; name: string } }
   | { signedUp: false; suggestedName: string; tosVersion: number };
+
+export type ProjectType = 'latex' | 'typst' | 'markdown';
+export type Project = {
+  id: string; name: string; type: ProjectType; engine: string | null; mainFile: string; updatedAt: string;
+  role: 'owner' | 'editor'; owner?: string; members?: number;
+};

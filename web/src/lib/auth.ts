@@ -11,10 +11,13 @@ export const auth = new UserManager({
   automaticSilentRenew: true,
 });
 
+export let justLoggedIn = false;
+
 // The logged-in user, or null. Finishes the login when this page load is Keycloak's redirect back.
 export async function currentUser(): Promise<User | null> {
   if (location.pathname === '/callback') {
     const user = await auth.signinRedirectCallback();
+    justLoggedIn = true;
     history.replaceState(null, '', (user.state as string | undefined) ?? '/');
     return user;
   }

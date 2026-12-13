@@ -3,6 +3,7 @@ import { serve } from "@hono/node-server";
 import { db, migrateDb, sql } from "./db/index.ts";
 import { users } from "./db/schema.ts";
 import { TOS_VERSION, authenticated, findUser, requireUser, type Identity } from "./auth.ts";
+import { projectsApi } from "./projects.ts";
 
 await migrateDb();
 
@@ -44,6 +45,7 @@ api.post("/signup", async (c) => {
 });
 
 api.use("*", requireUser);
+api.route("/projects", projectsApi);
 
 app.route("/", api);
 
