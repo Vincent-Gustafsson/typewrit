@@ -38,14 +38,32 @@ Cheap now, annoying to fix later:
 ## Layout
 
 ```
-compose.yaml   # dev: db (Postgres 18), server, web
+compose.yaml   # dev: db (Postgres 18), keycloak, server, web
+db/init/       # creates Keycloak's database (runs only when the Postgres volume is new)
+keycloak/import/ # realms imported on Keycloak's first start: typewrit, dev-idp
 server/        # API: Hono on Node 24, runs the .ts directly (type stripping). Placeholder for now
 web/           # Svelte 5 + Vite. Dockerfile: `dev` stage (Vite) for compose, default stage nginx with the static build
 ```
 
 ## Dev
 
-`docker compose up --watch`, then http://localhost:8173 (Vite proxies `/api` to the server). Port 8173 because Windows reserves 5141–5240. Credentials in `compose.yaml` are dev-only.
+`docker compose up --watch`, then http://localhost:8173 (Vite proxies `/api` to the server, `/realms` and `/resources` to Keycloak). Port 8173 because Windows reserves 5141–5240. Credentials in `compose.yaml` are dev-only. Volume: `typewrit_postgres` (app and Keycloak databases).
+
+- A plain `docker compose up -d` doesn't rebuild: after changing `vite.config.ts`, `package.json` or a Dockerfile, use `--build` (or `--watch`, which rebuilds on those files).
+
+### Keycloak (local stand-in for the friend's)
+
+Keycloak 26.8 (`start-dev`), database `keycloak` in the shared Postgres. Admin console: http://localhost:8080/admin (`admin` / `admin`). Issuer: `http://localhost:8173/realms/typewrit` (Keycloak takes the host from the request; Vite keeps `Host` unchanged).
+
+- **Realm `typewrit`** (`keycloak/import/typewrit-realm.json`), headless, like production:
+  - Client `typewrit-web`: public, PKCE S256, redirects and post-logout redirects `http://localhost:8173/*`.
+  - No registration, no password reset, no login with email, duplicate emails allowed, `VERIFY_PROFILE` off (or users without a last name get a Keycloak form).
+  - Providers `google`, `github`, `microsoft` (credentials from `.env`, see `.env.example`; `unset` without them) and the fake `dev`. All use the flow **"first login silent"**: only `idp-create-user-if-unique`, so first login creates the user without asking anything and never links to an existing user.
+  - Usernames `<provider>.<id>` (username template mappers: `${ALIAS}.${CLAIM.sub}` for google and dev, `${ALIAS}.${CLAIM.id}` for github and microsoft, whose profiles have `id`, not `sub`; the real providers' templates are untested until their OAuth apps exist).
+- **Realm `dev-idp`** (dev only, never in production): the **fake provider** behind `dev`, so tests can log in without real Google/GitHub accounts. Users `dev`/`dev`, `ada`/`ada`, and `dev2`/`dev2`, which shares dev's email to check that the same email at two providers stays two users. Its login form is the only Keycloak page anyone sees, and only in dev.
+  - The `dev` provider has `disableUserInfo`: the browser gets tokens via `localhost:8173` but Keycloak calls dev-idp as `keycloak:8080`, so the userinfo call fails the issuer check. The ID token carries everything.
+- Realm files are imported only when the realm doesn't exist. After editing one: delete the realm (admin console or `DELETE /admin/realms/<name>`) and `docker compose restart keycloak`. `${VAR:default}` placeholders in them are filled from Keycloak's environment.
+- Verified with a script that logs in like a browser (`kc_idp_hint=dev` → fake provider's form → back with a code → PKCE token exchange): no `typewrit` page shown; dev, ada and dev2 get their own `sub` (dev2 ≠ dev despite the same email); logging in again gives the same `sub`; tokens carry `given_name` and `email`. Browsers send Keycloak's `Secure` cookies to `http://localhost`; a test client must too.
 
 Type-check the server without Node on the host: run `npm ci && npx tsc` in a `node:24-slim` container on a copy of `server/`.
 
