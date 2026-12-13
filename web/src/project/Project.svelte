@@ -1,7 +1,12 @@
 <script lang="ts">
   // /p/:id: files | editor | preview. The files are the project's Yjs document, owned by the server (Hocuspocus over /collab).
   import { onDestroy, tick } from 'svelte';
-  import { Splitter, Button, InlineLoading, InlineNotification, Link } from 'carbon-components-svelte';
+  import { Splitter, Button, InlineLoading, InlineNotification, Link, HeaderGlobalAction, UserAvatarGroup, UserAvatar } from 'carbon-components-svelte';
+  import Share from 'carbon-icons-svelte/lib/Share.svelte';
+  import DocumentDownload from 'carbon-icons-svelte/lib/DocumentDownload.svelte';
+  import ShareDialog from './ShareDialog.svelte';
+  import { colorOf, hexOf, initialsOf, type Presence } from '../lib/people';
+  import { downloadZip } from '../lib/download';
   import { ContextMenu, ContextMenuOption, ContextMenuDivider, ContextMenuRadioGroup } from 'carbon-components-svelte';
   import ArrowLeft from 'carbon-icons-svelte/lib/ArrowLeft.svelte';
   import ArrowsHorizontal from 'carbon-icons-svelte/lib/ArrowsHorizontal.svelte';
@@ -15,6 +20,7 @@
   import FitToWidth from 'carbon-icons-svelte/lib/FitToWidth.svelte';
   import PdfView from './PdfView.svelte';
   import TypstView from './TypstView.svelte';
+  import MarkdownView from './MarkdownView.svelte';
   import { Typst, formatDiagnostic, type TypstFiles } from '../lib/typst';
   import { parseLog, type LatexError } from '../lib/latex-log';
   import { HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
@@ -64,8 +70,41 @@
     onStateless: ({ payload }) => onMessage(JSON.parse(payload)),
   });
   onDestroy(() => provider.destroy());
-  provider.setAwarenessField('user', { id: user.id, name: user.name });
+  // --- Who's here (Hocuspocus awareness): you, with your colour and the file you have open ---
+  provider.setAwarenessField('user', { id: user.id, name: user.name, color: hexOf(user.id) });
   $: provider.setAwarenessField('file', current);
+  let others: (Presence & { client: number })[] = []; // other browsers in the project, not this one
+  provider.awareness?.on('change', () => {
+    others = [...provider.awareness!.getStates()]
+      .filter(([client, s]) => client !== provider.document.clientID && s.user)
+      .map(([client, s]) => ({ client, ...s.user, file: s.file }));
+  });
+  $: online = new Set([user.id, ...others.map((o) => o.id)]);
+  // One avatar per person, even with two tabs open
+  $: people = [...new Map(others.filter((o) => o.id !== user.id).map((o) => [o.id, o])).values()];
+  // Dots in the file tree: who has which file open
+  $: present = others.reduce<Record<string, string[]>>((m, o) => {
+    if (o.file) (m[o.file] ??= []).includes(o.color) || m[o.file].push(o.color);
+    return m;
+  }, {});
+  // Their cursors and selections in the editor: y-monaco draws them with a class per client
+  const clean = (s: string) => s.replace(/[<>"\\\n]/g, '');
+  $: cursorCss = others
+    .map(({ client, name, color }) => `
+      .yRemoteSelection-${client} { background-color: ${color}40; }
+      .yRemoteSelectionHead-${client} { position: absolute; height: 100%; box-sizing: border-box; border-left: 2px solid ${color}; }
+      .yRemoteSelectionHead-${client}::after { content: "${clean(name)}"; background: ${color}; }`)
+    .join('');
+
+  let shareOpen = false;
+  let share: ShareDialog;
+  $: viewOnly = project?.role === 'viewer';
+
+  // Moves an element into the app header's slot for page tools (App.svelte), and out again
+  function toHeader(node: HTMLElement) {
+    document.getElementById('header-tools')?.append(node);
+    return { destroy: () => node.remove() };
+  }
 
   // --- LaTeX compiles (on the server): it tells us when one starts and finishes; then we fetch the PDF ---
   let pdfData: Uint8Array | undefined; // the latest good PDF
@@ -78,9 +117,14 @@
   let took = 0;
   let errorClosed = false;
 
-  type Message = { type: 'project' } | { type: 'compiling' } | { type: 'compiled'; version: number; ok: boolean; log?: string };
+  type Message = { type: 'project' | 'members' | 'removed' } | { type: 'compiling' } | { type: 'compiled'; version: number; ok: boolean; log?: string };
   async function onMessage(msg: Message) {
     if (msg.type === 'project') return loadProject();
+    if (msg.type === 'members') return void (shareOpen && share?.refresh());
+    if (msg.type === 'removed') { // the owner took us off the project
+      provider.destroy();
+      return void (notFound = true);
+    }
     if (msg.type === 'compiling') {
       started = performance.now();
       return void (compiling = true);
@@ -203,6 +247,26 @@
     a.click();
   }
 
+  // --- Markdown: the preview renders the open .md file (else the main file) as you type ---
+  let edits = 0; // bumped on every change inside the files, for the preview
+  let editorTop = 1;
+  let following = false;
+  $: if (markdown && files && !following) {
+    following = true;
+    files.observeDeep(() => edits++);
+  }
+  $: mdPath = languageOf(current) === 'markdown' ? current : (project?.mainFile ?? '');
+  $: mdEntry = files && edits >= 0 && changes >= 0 ? files.get(mdPath) : undefined;
+  $: mdSource = mdEntry instanceof Y.Text ? mdEntry.toString() : '';
+  async function jumpTo(line: number) {
+    if (current !== mdPath) {
+      openFile(mdPath);
+      await tick();
+      await new Promise(requestAnimationFrame);
+    }
+    editor?.jump(line);
+  }
+
   let viewer: { zoomBy(f: number): void; actualSize(): void; fitWidth(): void };
   let zoom = 1;
   let fit = true;
@@ -322,12 +386,32 @@
   }
   $: latex = project?.type === 'latex';
   $: typst = project?.type === 'typst';
+  $: markdown = project?.type === 'markdown';
   $: hasPages = latex ? !!pdfData : !!svg;
 
-  $: previewLabel = project?.type === 'markdown' ? 'Preview' : 'PDF';
 </script>
 
 <svelte:window on:keydown={keydown} />
+<svelte:head>{@html `<style>${cursorCss}</style>`}</svelte:head>
+
+<!-- In the app's header (moved there by the action): who's here, Download project, Share -->
+{#if project && !notFound}
+  <div class="header-tools" use:toHeader>
+    {#if people.length}
+      <UserAvatarGroup size="sm" max={4}>
+        {#each people as p (p.id)}
+          <UserAvatar name={p.name} initials={initialsOf(p.name)} backgroundColor={colorOf(p.id)} status="online"
+            tooltipText={p.file ? `${p.name} · ${p.file}` : p.name} />
+        {/each}
+      </UserAvatarGroup>
+    {/if}
+    <HeaderGlobalAction iconDescription="Download project (.zip)" tooltipAlignment="end" icon={DocumentDownload}
+      on:click={() => project && downloadZip(id, project.name)} />
+    <HeaderGlobalAction iconDescription="Share" tooltipAlignment="end" icon={Share} on:click={() => (shareOpen = true)} />
+  </div>
+  <ShareDialog bind:this={share} bind:open={shareOpen} projectId={id} projectName={project.name} me={user}
+    role={project.role} {online} onleft={() => (location.href = '/')} />
+{/if}
 
 {#if notFound}
   <div class="missing">
@@ -339,7 +423,7 @@
   <section class="pane editor-pane">
     <div class="pane-bar">
       <span class="label file" title={current}>{current}</span>
-      {#if text && files && kit}
+      {#if text && files && kit && !viewOnly}
         <span class="sep"></span>
         <EditorToolbar {editor} {kit} bind:symbolsOpen={$editorSettings.symbols} />
       {:else}
@@ -364,14 +448,15 @@
     </div>
     <div class="body">
       {#if text && files}
-        <Editor bind:this={editor} {files} {text} path={current} mainFile={project?.mainFile ?? ''} awareness={provider.awareness ?? undefined} {theme} errors={fileErrors} />
+        <Editor bind:this={editor} {files} {text} path={current} mainFile={project?.mainFile ?? ''} awareness={provider.awareness ?? undefined} {theme} errors={fileErrors}
+          readOnly={viewOnly} onscroll={(l) => (editorTop = l)} />
       {:else if upload}
         <FilePreview projectId={id} path={current} blob={upload.blob} size={upload.size} />
       {:else}
         <div class="waiting"><InlineLoading description="Opening…" /></div>
       {/if}
     </div>
-    {#if text && files && kit && $editorSettings.symbols}
+    {#if text && files && kit && $editorSettings.symbols && !viewOnly}
       <SymbolPalette {kit} onpick={(s) => editor?.insertSymbol(s)} onclose={() => ($editorSettings.symbols = false)} />
     {/if}
   </section>
@@ -438,12 +523,16 @@
           {/if}
         </div>
       </div>
-    {:else}
+    {:else if markdown}
       <div class="pane-bar">
-        <span class="label">{previewLabel}</span>
+        <span class="label">Preview</span>
+        <span class="label file md-file" title={mdPath}>{mdPath}</span>
       </div>
-      <div class="body preview-soon">
-        <p>The preview comes in the next stages.</p>
+      <div class="body">
+        {#if files && mdEntry instanceof Y.Text}
+          <MarkdownView source={mdSource} path={mdPath} {files} projectId={id} top={current === mdPath ? editorTop : 1}
+            onjump={jumpTo} onopen={openFile} />
+        {/if}
       </div>
     {/if}
   </section>
@@ -459,6 +548,7 @@
   <aside slot="start" class="files">
     {#if files && project}
       <FileTree projectId={id} {files} {current} mainFile={project.mainFile} type={project.type} collapsed={treeCollapsed}
+          {present} readonly={viewOnly}
         onopen={openFile} onmain={setMain} onrenamed={renamed}
         oncollapse={() => (treeCollapsed = true)} onexpand={() => (treeCollapsed = false)} />
     {/if}
@@ -474,6 +564,13 @@
 {/if}
 
 <style>
+  .header-tools { display: flex; align-items: center; gap: 8px; }
+  .header-tools :global(.bx--user-avatar-group) { padding: 0 4px; }
+  /* The name tag on another person's cursor (its colour is set per person, see cursorCss) */
+  :global(.yRemoteSelectionHead::after) {
+    position: absolute; top: -16px; left: -2px; padding: 0 4px; border-radius: 2px 2px 2px 0;
+    font: 11px/16px "IBM Plex Sans", sans-serif; color: #fff; white-space: nowrap; pointer-events: none; z-index: 10;
+  }
   .missing { max-width: 1056px; margin: 0 auto; padding: 48px 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
 
   .shell {
@@ -541,7 +638,7 @@
   }
   .log-lines .hit { color: var(--cds-text-error); font-weight: 600; }
   .starting { position: absolute; top: 16px; left: 16px; z-index: 4; }
-  .preview-soon { background: var(--pdf-bg); display: grid; place-items: center; color: var(--cds-text-helper); font-size: 14px; }
+  .md-file { margin-left: 12px; color: var(--cds-text-helper); }
 
   /* A grip on the splitter's line, only while the pointer is near (or dragging / keyboard focus) */
   .shell :global(.bx--splitter__separator::before) {

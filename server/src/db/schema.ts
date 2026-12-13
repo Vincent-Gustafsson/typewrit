@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigserial, boolean, check, customType, index, integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigserial, boolean, check, customType, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });
 
@@ -35,18 +35,37 @@ export const projects = pgTable(
   ],
 );
 
+export const ROLES = ["owner", "editor", "viewer"] as const;
+export type Role = (typeof ROLES)[number];
+
 export const projectMembers = pgTable(
   "project_members",
   {
     projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
     userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    role: text("role", { enum: ["owner", "editor"] }).notNull(),
+    role: text("role", { enum: ROLES }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ columns: [t.projectId, t.userId] }),
     index("project_members_user_idx").on(t.userId),
-    check("project_members_role_check", sql`${t.role} IN ('owner', 'editor')`),
+    check("project_members_role_check", sql`${t.role} IN ('owner', 'editor', 'viewer')`),
+  ],
+);
+
+// Invite links: one shared link per project and role; anyone signed in who opens it joins with that role
+export const projectInvites = pgTable(
+  "project_invites",
+  {
+    token: text("token").primaryKey(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["editor", "viewer"] }).notNull(),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("project_invites_project_role_idx").on(t.projectId, t.role),
+    check("project_invites_role_check", sql`${t.role} IN ('editor', 'viewer')`),
   ],
 );
 

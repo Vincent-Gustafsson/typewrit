@@ -1,0 +1,121 @@
+<script lang="ts">
+  // Who has access, and the invite links. The owner makes a link per role (can edit / can view) that anyone can
+  // open: after logging in they join with that role. The owner changes roles and removes people; others can leave.
+  import { Modal, Button, ContainedList, ContainedListItem, UserAvatar, Tag, InlineNotification, Dropdown, CopyInput, OverflowMenu, OverflowMenuItem } from 'carbon-components-svelte';
+  import LinkIcon from 'carbon-icons-svelte/lib/Link.svelte';
+  import { api, json, type Invite, type Member, type Role } from '../lib/api';
+  import { colorOf, initialsOf } from '../lib/people';
+
+  export let open = false;
+  export let projectId: string;
+  export let projectName: string;
+  export let me: { id: string; name: string };
+  export let role: Role; // mine
+  export let online: Set<string> = new Set(); // user ids in the project right now
+  export let onleft: () => void = () => {};
+
+  const roleNames = { owner: 'Owner', editor: 'Can edit', viewer: 'Can view' } as const;
+  const linkRoles = ['editor', 'viewer'] as const;
+  $: owner = role === 'owner';
+
+  let members: Member[] = [];
+  let invites: Invite[] = [];
+  let error = '';
+
+  export async function refresh() {
+    members = await api<Member[]>(`/projects/${projectId}/members`).catch(() => members);
+    if (owner) invites = await api<Invite[]>(`/projects/${projectId}/invites`).catch(() => invites);
+  }
+  $: if (open) refresh();
+
+  const url = (i: Invite) => `${location.origin}/join/${i.token}`;
+
+  async function attempt(f: () => Promise<void>) {
+    error = '';
+    try {
+      await f();
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
+  const makeLink = (r: Invite['role'], reset = false) =>
+    attempt(async () => { invites = await api<Invite[]>(`/projects/${projectId}/invites`, json('POST', { role: r, reset })); });
+  const turnOff = (r: Invite['role']) =>
+    attempt(async () => { invites = await api<Invite[]>(`/projects/${projectId}/invites/${r}`, { method: 'DELETE' }); });
+  const setRole = (m: Member, r: Role) =>
+    attempt(async () => { members = await api<Member[]>(`/projects/${projectId}/members/${m.id}`, json('PATCH', { role: r })); });
+  const remove = (m: Member) =>
+    attempt(async () => {
+      await api(`/projects/${projectId}/members/${m.id}`, { method: 'DELETE' });
+      if (m.id === me.id) return onleft();
+      members = members.filter((x) => x.id !== m.id);
+    });
+</script>
+
+<Modal bind:open passiveModal size="sm" modalHeading={`Share “${projectName}”`} on:close>
+  {#if owner}
+    <section class="links">
+      <h3>Invite links</h3>
+      <p class="hint">Anyone with a link can join after logging in. Send it to your lab partners.</p>
+      {#each linkRoles as r}
+        {@const invite = invites.find((i) => i.role === r)}
+        <div class="link-row">
+          <span class="link-role">{roleNames[r]}</span>
+          {#if invite}
+            <div class="copy"><CopyInput hideLabel labelText="{roleNames[r]} link" value={url(invite)} size="sm" feedback="Link copied" iconDescription="Copy link" /></div>
+            <OverflowMenu flipped size="sm" iconDescription="More">
+              <OverflowMenuItem text="New link (the old one stops working)" on:click={() => makeLink(r, true)} />
+              <OverflowMenuItem text="Turn off" on:click={() => turnOff(r)} />
+            </OverflowMenu>
+          {:else}
+            <span class="off">Off</span>
+            <Button kind="ghost" size="small" icon={LinkIcon} on:click={() => makeLink(r)}>Create link</Button>
+          {/if}
+        </div>
+      {/each}
+    </section>
+  {/if}
+  {#if error}<InlineNotification kind="error" lowContrast title="" subtitle={error} on:close={() => (error = '')} />{/if}
+
+  <ContainedList labelText="People with access">
+    {#each members as m (m.id)}
+      <ContainedListItem>
+        <div class="member">
+          <UserAvatar size="md" name={m.name} initials={initialsOf(m.name)} backgroundColor={colorOf(m.id)}
+            status={online.has(m.id) ? 'online' : 'offline'} />
+          <div class="who">
+            <strong>{m.name}{m.id === me.id ? ' (you)' : ''}</strong>
+            <span>{online.has(m.id) ? 'Here now' : roleNames[m.role]}</span>
+          </div>
+          {#if owner && m.role !== 'owner'}
+            <div class="role">
+              <Dropdown size="sm" hideLabel labelText="Role" selectedId={m.role}
+                items={[{ id: 'editor', text: 'Can edit' }, { id: 'viewer', text: 'Can view' }]}
+                on:select={(e) => e.detail.selectedId !== m.role && setRole(m, e.detail.selectedId as Role)} />
+            </div>
+          {:else}
+            <Tag size="sm" type={m.role === 'owner' ? 'purple' : 'gray'}>{roleNames[m.role]}</Tag>
+          {/if}
+          {#if m.role !== 'owner' && (owner || m.id === me.id)}
+            <Button kind="ghost" size="small" on:click={() => remove(m)}>{m.id === me.id ? 'Leave' : 'Remove'}</Button>
+          {/if}
+        </div>
+      </ContainedListItem>
+    {/each}
+  </ContainedList>
+</Modal>
+
+<style>
+  .links { margin-bottom: 24px; }
+  h3 { font-size: 14px; font-weight: 600; line-height: 18px; }
+  .hint { margin: 4px 0 12px; font-size: 12px; color: var(--cds-text-secondary); }
+  .link-row { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+  .link-role { flex: none; width: 72px; font-size: 14px; }
+  .copy { flex: 1; min-width: 0; }
+  .copy :global(.bx--form-item), .copy :global(.bx--text-input-wrapper) { width: 100%; }
+  .off { flex: 1; font-size: 14px; color: var(--cds-text-helper); }
+  .member { display: flex; align-items: center; gap: 12px; }
+  .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .who span { font-size: 12px; color: var(--cds-text-secondary); overflow: hidden; text-overflow: ellipsis; }
+  .role { flex: none; width: 120px; }
+</style>

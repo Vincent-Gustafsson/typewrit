@@ -22,13 +22,14 @@ An Overleaf-style editor for short university reports, for me and possibly class
 - ✅ Local Keycloak (headless, OAuth only) with the fake provider for tests.
 - ✅ Login end to end: login page, `/welcome` sign-up, home placeholder, logout (see "Auth" below).
 - ✅ Projects: table with a type, API, the old home page (welcome animation, project table) with a type choice in New project (see "Projects" below). `/p/:id` is a placeholder.
-- **Now: the editor**, in stages, each approved on its own:
+- ✅ **The editor**, in stages:
   1. ✅ Editor shell + files (see "Editor" below): the old project page 1:1 (file tree | Monaco | preview), the project's files as one Yjs document synced by Hocuspocus (as in typewrit-old; `yjs`, `y-monaco`, Hocuspocus approved), uploads. `presence` rows from Hocuspocus's connect/disconnect hooks.
   2. ✅ LaTeX: server compile (TeX Live, latexmk), PDF preview, error log, Download PDF. **Every compile logged in `compiles`.**
   3. ✅ Typst: typst.ts in a Web Worker, SVG pages, PDF export, packages and fonts through our server.
-  4. Markdown: the web-page preview (markdown-it + KaTeX), sync scroll.
-  5. Sharing and collaboration: share dialog, live cursors, who's here. Download project (.zip) in 1 or 5.
-- After the editor: the rest of "Metrics and analytics" below (countries, rollups, retention), the admin site, Umami, GDPR pages and actions.
+  4. ✅ Markdown: the web-page preview (markdown-it + KaTeX), sync scroll.
+  5. ✅ Sharing and collaboration: roles (owner / editor / viewer), invite links, share dialog, live cursors, who's here. Download project (.zip).
+  (4 and 5 were built together, to be reviewed together.)
+- **Next:** the rest of "Metrics and analytics" below (countries, rollups, retention), the admin site, Umami, GDPR pages and actions.
 
 **Roadmap, maybe later:** an "Export to PDF / Word" for Markdown through Pandoc on the server (or Typst with [cmarker](https://typst.app/universe/package/cmarker) + mitex, browser-side, needs Typst 0.15).
 
@@ -57,6 +58,8 @@ server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/index.ts   # routes; runs the migrations at startup
   src/auth.ts    # token check, requireUser, TOS_VERSION
   src/projects.ts # /api/projects: list, get, create, rename / main file, delete, blobs (uploads)
+  src/sharing.ts # members and roles, invite links (/api/invites), Download project (.zip)
+  src/zip.ts     # a minimal zip writer (node:zlib), no dependency
   src/collab.ts  # Hocuspocus (port 3001): auth, the Yjs document in `documents`, new-project templates, presence rows, triggers LaTeX compiles
   src/compile.ts # LaTeX: writes the files, runs latexmk, logs into `compiles`
   src/typst.ts   # /api/typst: Typst packages and fonts, fetched once and cached in PROJECTS_DIR/.cache
@@ -66,9 +69,11 @@ web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for co
   src/App.svelte # theme, tiny router: /callback, /terms, /privacy, else login / sign-up / (header +) home
   src/login/     # AuthLayout (the old login page's hero + panel), Login, Signup, SkewedApp + MiniEditor (the demo card), LogoGoogle/LogoMicrosoft (Carbon has no such icons)
   src/home/      # Projects (the home page: welcome, search, table, New project), Welcome (the typed-name animation)
-  src/project/   # the editor page, loaded lazily: Project (panes, Hocuspocus), Editor (Monaco + y-monaco), FileTree, FilePreview, QuickOpen (Ctrl+E)
+  src/project/   # the editor page, loaded lazily: Project (panes, Hocuspocus, who's here), Editor (Monaco + y-monaco), FileTree, FilePreview, QuickOpen (Ctrl+E),
+                 # PdfView (LaTeX), TypstView, MarkdownView, ShareDialog (also opened from the home page)
   src/Doc.svelte # placeholder Terms / Privacy
-  src/lib/       # auth.ts (oidc-client-ts), api.ts (fetch with the token), latex-language.ts + monaco-theme.ts (from typewrit-old), latex-lite.ts (the demo's toy preview)
+  src/lib/       # auth.ts (oidc-client-ts), api.ts (fetch with the token), latex-language.ts + monaco-theme.ts (from typewrit-old), latex-lite.ts (the demo's toy preview),
+                 # typst.ts + typst.worker.ts, markdown.ts, people.ts (initials and colours), download.ts (the zip)
 ```
 
 ## Dev
@@ -120,17 +125,17 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
 ## Projects
 
 - **Three types**, fixed when the project is created: `latex` (`main.tex`), `typst` (`main.typ`), `markdown` (`main.md`). `engine` (`pdflatex` default, `xelatex`, `lualatex`) is set only for LaTeX and is `null` otherwise (enforced by a check constraint).
-- Tables: `projects` (`id` uuid, `name` 1–100, `type`, `engine`, `main_file`, `created_at`, `updated_at`) and `project_members` (`project_id`, `user_id`, `role` `owner` | `editor`; deleting a project or user cascades).
+- Tables: `projects` (`id` uuid, `name` 1–100, `type`, `engine`, `main_file`, `created_at`, `updated_at`), `project_members` (`project_id`, `user_id`, `role` `owner` | `editor` | `viewer`; deleting a project or user cascades) and `project_invites` (`token`, `project_id`, `role` `editor` | `viewer`, `created_by`, `created_at`; at most one per project and role).
 - API (behind `requireUser`):
   - `GET /api/projects`: mine, with the `owner` name and `members` count, newest first.
   - `GET /api/projects/:id`.
   - `POST` `{ name, type }`.
-  - `PATCH /:id` `{ name }`.
+  - `PATCH /:id` `{ name }` and/or `{ mainFile }`: not viewers.
   - `DELETE /:id`: owner only.
   - Someone else's project answers 404.
 - The home page is typewrit-old's `Projects.svelte` and `Welcome.svelte`, 1:1. Deliberate differences:
   - New project's name field has a LaTeX | Typst | Markdown switch next to it (Carbon `ContentSwitcher`, LaTeX preselected).
-  - No Share in the ⋮ menu until sharing exists.
+  - The ⋮ menu: Rename (not for viewers), Share, Download project (.zip), Delete (owner) or Leave (everyone else, asks first).
   - The intro curtain (`index.html`) only shows after coming back from login (`/callback`), because the login page is now ours.
   - The animated welcome plays after login, after sign-up, and on the first home visit in a tab.
 - **Where each type compiles** (decided; built with the editor):
@@ -172,7 +177,21 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
   - Download PDF and Print export the PDF only when clicked.
   - Packages (`@preview/…`) and Typst 0.15's default fonts (typst-assets v0.15.0: Libertinus Serif, New Computer Modern, NewCM Math, DejaVu Sans Mono) come from `GET /api/typst/packages/preview/<name>-<version>.tar.gz` and `GET /api/typst/fonts/<file>`. The server fetches each from packages.typst.org / jsDelivr once and keeps it in `PROJECTS_DIR/.cache` (only a cache: safe to delete). The browser never contacts them. No CJK or emoji fonts yet.
   - Not logged in `compiles` (the server never sees these compiles; see "Metrics").
-- Not yet (their stages): Markdown preview (4), cursors, avatars, Share (5).
+- **Markdown preview** (`MarkdownView.svelte`, `lib/markdown.ts`): the open `.md` file (else the main file) as a small web page on `--cds-layer-01`, re-rendered as anyone types.
+  - markdown-it 15 with raw HTML off, linkify, `@mdit/plugin-footnote`, `@mdit/plugin-tasklist` (read-only boxes), `@mdit/plugin-katex` (KaTeX 0.19, CSS and fonts bundled by Vite, so served by us; errors shown red, not thrown). Typography is our own CSS (Carbon resets plain HTML).
+  - Every block carries `data-line` (its first source line). The preview follows the editor's top line (interpolated between blocks, again when the page changes height, e.g. an image arriving); one way only, the preview never scrolls the editor. A click on a block puts the editor's cursor on its line (not on links, checkboxes or while text is selected).
+  - Images: URLs load directly; project files (`![](photo.png)`, relative to the `.md` file) are fetched with the token and shown as blob URLs. Links to other project files open them in the editor; external links open in a new tab (`noopener`).
+  - Code blocks coloured with Monaco's `colorize` (the language after the ``` by id, alias or extension).
+- **Sharing** (`server/src/sharing.ts`, `ShareDialog.svelte`; the email invitations of typewrit-old are gone: OAuth only):
+  - Roles: `owner` (one, the creator), `editor`, `viewer`. Viewers connect to Hocuspocus read-only (`connectionConfig.readOnly`), can't rename, change the main file or upload (403), and get a read-only editor ("View only" in the file tree; no toolbar, palette, Insert actions, tree menu, drag or drop). They can still recompile, download the PDF and the zip.
+  - **Invite links:** one shared (not personal) link per project and role, `/join/<token>`, made by the owner in the share dialog: Create link, copy, "New link" (the old one stops working), Turn off. Opening one: login and sign-up first if needed (the path survives the Keycloak round trip via the OIDC `state`), then `POST /api/invites/:token` adds you with that role (never lowers a role you have, raises a viewer to editor) and the project opens. A dead link says so.
+  - The dialog is typewrit-old's (passive Carbon `Modal`, `ContainedList` of people with avatars, "Here now"). Differences: the invite links section instead of add-by-email, a Can edit / Can view dropdown per person for the owner, the role instead of the email under each name.
+  - API: `GET /api/projects/:id/members` (id, name, role; no emails), `PATCH …/members/:userId` `{ role }` (owner), `DELETE …/members/:userId` (owner removes, anyone else can leave; the owner can't), `GET/POST …/invites` `{ role, reset? }`, `DELETE …/invites/:role` (owner only).
+  - A role change applies at once to open connections (read-only flips, they refetch the project); a removed person gets `{ type: "removed" }`, their connections close and their page says "Not found". Everyone gets `{ type: "members" }` to refresh an open share dialog.
+- **Who's here** (Hocuspocus awareness, as in typewrit-old): each browser sets `user: { id, name, color }` and `file`. Avatars in the header (one per person; tooltip with their file), dots in the file tree, other people's cursors and selections with a name tag in their colour. Colours and initials from the user id (`lib/people.ts`, Carbon's avatar colours).
+- **Header tools** (`#header-tools` in `App.svelte`, filled by the project page): avatars, Download project (.zip), Share.
+- **Download project (.zip)**: `GET /api/projects/:id/zip`: every file of the document (text as UTF-8, uploads from their blobs), sorted; a project never opened gets its template. Our own small zip writer (`zip.ts`, deflate via `node:zlib`, no new dependency).
+- Not yet: version history, "Shared with you" grouping on the home page, profile pictures.
 
 ## Metrics and analytics (decided, from typewrit-old's "Next version")
 

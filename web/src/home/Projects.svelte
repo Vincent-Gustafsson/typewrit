@@ -5,9 +5,12 @@
   } from 'carbon-components-svelte';
   import Add from 'carbon-icons-svelte/lib/Add.svelte';
   import Welcome from './Welcome.svelte';
+  import ShareDialog from '../project/ShareDialog.svelte';
   import { api, json, type Project, type ProjectType } from '../lib/api';
+  import { downloadZip } from '../lib/download';
 
-  export let name: string;
+  export let user: { id: string; name: string };
+  $: name = user.name;
   export let welcome: boolean;
   let introDone = !welcome;
 
@@ -51,13 +54,19 @@
   const byId = (id: string) => projects!.find((p) => p.id === id)!;
   const others = (p: Project) => Math.max(0, (p.members ?? 1) - 1);
 
-  let action: { kind: 'create' | 'rename' | 'delete'; project?: Project } | undefined;
+  let action: { kind: 'create' | 'rename' | 'delete' | 'leave'; project?: Project } | undefined;
+
+  // --- Share, from a project's menu ---
+  let sharing: Project | undefined;
+  let shareOpen = false;
+  $: if (!shareOpen) sharing = undefined;
+  const gone = (id: string) => (projects = projects?.filter((p) => p.id !== id));
   let draft = '';
   let typeIndex = 0;
   let busy = false;
   $: valid = draft.trim().length >= 1 && draft.trim().length <= 100;
 
-  function start(kind: 'create' | 'rename' | 'delete', project?: Project) {
+  function start(kind: 'create' | 'rename' | 'delete' | 'leave', project?: Project) {
     action = { kind, project };
     draft = kind === 'rename' ? project!.name : '';
     error = '';
@@ -80,7 +89,7 @@
   }
 
   async function submit() {
-    if (!action || busy || (action.kind !== 'delete' && !valid)) return;
+    if (!action || busy || (action.kind !== 'delete' && action.kind !== 'leave' && !valid)) return;
     if (action.kind === 'rename' && draft.trim() === action.project!.name) return void (action = undefined);
     busy = true;
     try {
@@ -91,9 +100,12 @@
       } else if (kind === 'rename') {
         const p = await api<Project>(`/projects/${project!.id}`, json('PATCH', { name: draft.trim() }));
         projects = projects!.map((x) => (x.id === p.id ? { ...x, name: p.name, updatedAt: p.updatedAt } : x));
+      } else if (kind === 'leave') {
+        await api(`/projects/${project!.id}/members/${user.id}`, { method: 'DELETE' });
+        gone(project!.id);
       } else {
         await api(`/projects/${project!.id}`, { method: 'DELETE' });
-        projects = projects!.filter((x) => x.id !== project!.id);
+        gone(project!.id);
       }
       action = undefined;
     } catch (e) {
@@ -111,7 +123,7 @@
   </div>
 
   <section class="follow" class:waiting={!introDone} class:enter={welcome}>
-    {#if error && action?.kind !== 'delete'}
+    {#if error && action?.kind !== 'delete' && action?.kind !== 'leave'}
       <InlineNotification kind="error" lowContrast title="Something went wrong" subtitle={error} on:close={() => (error = '')} />
     {/if}
 
@@ -166,8 +178,14 @@
               <span class="edited">{ago(cell.value)}</span>
             {:else if cell.key === 'actions'}
               <OverflowMenu flipped iconDescription="Project actions">
-                <OverflowMenuItem text="Rename" on:click={() => start('rename', byId(row.id))} />
-                {#if row.role === 'owner'}<OverflowMenuItem danger text="Delete" on:click={() => start('delete', byId(row.id))} />{/if}
+                {#if row.role !== 'viewer'}<OverflowMenuItem text="Rename" on:click={() => start('rename', byId(row.id))} />{/if}
+                <OverflowMenuItem text="Share" on:click={() => { sharing = byId(row.id); shareOpen = true; }} />
+                <OverflowMenuItem text="Download project (.zip)" on:click={() => downloadZip(row.id, row.name).catch((e) => (error = String(e)))} />
+                {#if row.role === 'owner'}
+                  <OverflowMenuItem danger text="Delete" on:click={() => start('delete', byId(row.id))} />
+                {:else}
+                  <OverflowMenuItem danger text="Leave" on:click={() => start('leave', byId(row.id))} />
+                {/if}
               </OverflowMenu>
             {/if}
           </svelte:fragment>
@@ -178,13 +196,19 @@
   </section>
 </main>
 
-{#if action?.kind === 'delete'}
+{#if sharing}
+  <ShareDialog bind:open={shareOpen} projectId={sharing.id} projectName={sharing.name} me={user} role={sharing.role}
+    onleft={() => { if (sharing) gone(sharing.id); shareOpen = false; }} />
+{/if}
+
+{#if action?.kind === 'delete' || action?.kind === 'leave'}
+  {@const leaving = action.kind === 'leave'}
   <Modal
     open
     size="xs"
     danger
-    modalHeading={`Delete "${action.project?.name}"?`}
-    primaryButtonText="Delete"
+    modalHeading={leaving ? `Leave "${action.project?.name}"?` : `Delete "${action.project?.name}"?`}
+    primaryButtonText={leaving ? 'Leave' : 'Delete'}
     secondaryButtonText="Cancel"
     primaryButtonDisabled={busy}
     selectorPrimaryFocus=".bx--btn--secondary"
@@ -192,7 +216,7 @@
     on:click:button--secondary={() => (action = undefined)}
     on:close={() => (action = undefined)}
   >
-    <p>The project and everything in it will be gone for good.</p>
+    <p>{leaving ? "You'll lose access until someone shares it with you again." : 'The project and everything in it will be gone for good.'}</p>
     {#if error}<InlineNotification kind="error" lowContrast hideCloseButton title="Didn't work" subtitle={error} />{/if}
   </Modal>
 {/if}

@@ -26,6 +26,7 @@
   export let onexpand: () => void;
   export let collapsed = false;
   export let present: Record<string, string[]> = {}; // path -> colours of the others who have it open
+  export let readonly = false; // a viewer: browse and open only
 
   const mainExt = { latex: 'tex', typst: 'typ', markdown: 'md' }[type];
 
@@ -281,24 +282,30 @@
     <Button kind="ghost" iconOnly icon={SidePanelClose} iconDescription="Show files" tooltipPosition="right" class="expand"
       on:click={onexpand} />
   </div>
+  {#if !readonly}
   <Button kind="ghost" iconOnly icon={DocumentAdd} iconDescription="New file" tooltipPosition="right"
     on:click={() => { onexpand(); menuNode = undefined; startNew(); }} />
   <Button kind="ghost" iconOnly icon={FolderAdd} iconDescription="New folder" tooltipPosition="right"
     on:click={() => { onexpand(); menuNode = undefined; startFolder(); }} />
   <Button kind="ghost" iconOnly icon={Upload} iconDescription="Upload files" tooltipPosition="right"
     on:click={() => pickFiles(folderOf(nodeOf(current)))} />
+  {/if}
 </section>
 {:else}
 <section class="pane">
   <div class="pane-bar">
     <span class="label">Files</span>
     <span class="fill"></span>
+    {#if readonly}
+      <span class="view-only">View only</span>
+    {:else}
     <Button kind="ghost" size="field" iconOnly icon={DocumentAdd} iconDescription="New file" tooltipPosition="bottom"
       on:click={() => { menuNode = undefined; startNew(); }} />
     <Button kind="ghost" size="field" iconOnly icon={FolderAdd} iconDescription="New folder" tooltipPosition="bottom"
       on:click={() => { menuNode = undefined; startFolder(); }} />
     <Button kind="ghost" size="field" iconOnly icon={Upload} iconDescription="Upload files" tooltipPosition="bottom"
       on:click={() => pickFiles(folderOf(nodeOf(current)))} />
+    {/if}
     <Button kind="ghost" size="field" iconOnly icon={SidePanelClose} iconDescription="Hide files" tooltipPosition="bottom" tooltipAlignment="end"
       on:click={oncollapse} />
   </div>
@@ -309,9 +316,9 @@
     class:drop-top={dropTo === ''}
     bind:this={treeEl}
     on:contextmenu={(e) => (menuNode = nodeAt(e.target))}
-    on:dragover|preventDefault={(e) => (dropTo = folderOf(nodeAt(e.target)))}
+    on:dragover|preventDefault={(e) => !readonly && (dropTo = folderOf(nodeAt(e.target)))}
     on:dragleave={(e) => !treeEl.contains(e.relatedTarget as globalThis.Node) && (dropTo = undefined)}
-    on:drop|preventDefault={dropFiles}
+    on:drop|preventDefault={(e) => !readonly && dropFiles(e)}
   >
     {#if error}
       <InlineNotification kind="error" lowContrast title="" subtitle={error} on:close={() => (error = '')} />
@@ -339,7 +346,7 @@
       let:node
     >
       <span class="node" data-id={node.id} class:drop={node.folder && dropTo === node.path} class:moving={dragged?.id === node.id}
-        on:pointerdown={(e) => pointerDown(e, node)}>
+        on:pointerdown={(e) => !readonly && pointerDown(e, node)}>
         {#if editing?.kind === 'rename' && editing.node.id === node.id}
           <input class="bx--text-input bx--text-input--sm" aria-label="New name" bind:value={name}
             use:focus on:keydown={onKey} on:blur={onLeave} on:click|stopPropagation />
@@ -347,15 +354,17 @@
           <span class="name">{node.text}</span>
           {#each present[node.path] ?? [] as color}<span class="dot" style:background={color}></span>{/each}
           {#if !node.folder && node.path === mainFile}<span class="main" title="The main file">main</span>{/if}
-          <button class="more" aria-label="Actions for {node.text}" tabindex="-1"
-            on:click|stopPropagation={(e) => openMenu(e, node)}><OverflowMenuVertical size={16} /></button>
+          {#if !readonly}
+            <button class="more" aria-label="Actions for {node.text}" tabindex="-1"
+              on:click|stopPropagation={(e) => openMenu(e, node)}><OverflowMenuVertical size={16} /></button>
+          {/if}
         {/if}
       </span>
     </TreeView>
     {#if editing?.kind === 'rename' && problem}<p class="problem">{problem}</p>{/if}
 
     {#if !paths.length && !editing}
-      <p class="empty">No files yet. Start one, or drop files here.</p>
+      <p class="empty">{readonly ? 'No files yet.' : 'No files yet. Start one, or drop files here.'}</p>
     {/if}
   </div>
 </section>
@@ -373,7 +382,7 @@
 <input type="file" multiple hidden bind:this={picker} on:change={() => { upload(picker.files, uploadFolder); picker.value = ''; }} />
 
 <!-- Only with a target: without one, Carbon's ContextMenu takes over right-click on the whole page -->
-{#if treeEl && !collapsed}
+{#if treeEl && !collapsed && !readonly}
 <ContextMenu target={treeEl} bind:open={menuOpen} bind:x bind:y>
   {#if menuNode}
     <ContextMenuOption labelText="Rename" on:click={() => menuNode && startRename(menuNode)} />
@@ -446,6 +455,7 @@
 
   .node { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .view-only { flex: none; padding: 0 16px; font-size: 12px; color: var(--cds-text-helper); }
   .dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
   .main {
     flex: none; padding: 0 8px; border-radius: 12px; font-size: 12px; line-height: 16px;

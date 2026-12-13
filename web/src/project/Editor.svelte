@@ -15,8 +15,10 @@
   import { registerLatexCompletion, setCompletionFiles } from '../lib/latex-completion';
   import type { LatexError } from '../lib/latex-log';
 
-  let { files, text, path, mainFile, awareness, theme, errors = [] }: {
+  let { files, text, path, mainFile, awareness, theme, errors = [], readOnly = false, onscroll }: {
     files: Y.Map<unknown>; text: Y.Text; path: string; mainFile: string; awareness?: Awareness; theme: string; errors?: LatexError[];
+    readOnly?: boolean;
+    onscroll?: (line: number) => void; // the line at the top, with a fraction (Markdown's preview follows it)
   } = $props();
 
   const kitOf = (p: string) => {
@@ -201,15 +203,23 @@
     // The Insert templates in the command palette too (F1), for the open file's kind
     for (const [lang, kit] of Object.entries(kits))
       kit.snippets.forEach((s, i) => ed.addAction({
-        id: `typewrit.insert.${lang}.${i}`, label: `Insert: ${s.label}`, precondition: `editorLangId == ${lang}`, run: () => insert(s),
+        id: `typewrit.insert.${lang}.${i}`, label: `Insert: ${s.label}`, precondition: `editorLangId == ${lang} && !editorReadonly`, run: () => insert(s),
       }));
     // Ctrl+B / Ctrl+I (Ctrl+I was Monaco's "show suggestions"; Ctrl+Space still is)
     for (const [id, label, key] of [['bold', 'Bold', monaco.KeyCode.KeyB], ['italic', 'Italic', monaco.KeyCode.KeyI]] as const)
       ed.addAction({
         id: `typewrit.${id}`, label, keybindings: [monaco.KeyMod.CtrlCmd | key],
-        precondition: 'editorLangId == latex || editorLangId == typst || editorLangId == markdown',
+        precondition: '(editorLangId == latex || editorLangId == typst || editorLangId == markdown) && !editorReadonly',
         run: () => { const k = kitOf(path); if (k) wrap(...k[id]); },
       });
+    ed.onDidScrollChange(() => {
+      const first = ed.getVisibleRanges()[0];
+      if (!first || !onscroll) return;
+      const line = first.startLineNumber;
+      const y0 = ed.getTopForLineNumber(line);
+      const y1 = ed.getTopForLineNumber(line + 1);
+      onscroll(line + (y1 > y0 ? Math.max(0, ed.getScrollTop() - y0) / (y1 - y0) : 0));
+    });
     files.observe(forgetGone);
     document.fonts.load("13.5px 'IBM Plex Mono'").then(() => monaco.editor.remeasureFonts());
     return () => {
@@ -242,6 +252,7 @@
   });
 
   $effect(() => { editor?.updateOptions(settingsOptions($editorSettings)); });
+  $effect(() => { editor?.updateOptions({ readOnly, readOnlyMessage: { value: 'You can view this project, not edit it.' } }); });
 
   // Carbon swaps its CSS variables when the theme attribute changes; read them after that
   $effect(() => { const t = theme; tick().then(() => requestAnimationFrame(() => applyCarbonTheme(t))); });
