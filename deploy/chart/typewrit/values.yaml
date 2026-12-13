@@ -8,9 +8,6 @@ images:
   server: ghcr.io/vincent-gustafsson/typewrit-server
   web: ghcr.io/vincent-gustafsson/typewrit-web
 
-host: typewrit.app
-ingressClassName: traefik
-
 oidc:
   # The issuer as browsers see it (it's in the tokens), and where the server fetches Keycloak's keys
   issuer: https://auth.typewrit.app/realms/typewrit
@@ -23,11 +20,6 @@ devLogin: false
 # PROJECTS_DIR: uploads, LaTeX builds, the Typst cache
 projects:
   size: 20Gi
-  storageClass: ""
-
-postgres:
-  instances: 1
-  size: 5Gi
   storageClass: ""
 
 server:
