@@ -10,6 +10,7 @@
   import Login from './login/Login.svelte';
   import Signup from './login/Signup.svelte';
   import Doc from './Doc.svelte';
+  import LogoGlyph from './lib/LogoGlyph.svelte';
 
   let theme = document.documentElement.getAttribute('theme') as 'g10' | 'g100';
   $: dark = theme === 'g100';
@@ -88,7 +89,7 @@
   <Signup {theme} onToggleTheme={toggleTheme} suggestedName={me.suggestedName} tosVersion={me.tosVersion} onDone={(m) => { welcome = true; me = m; }} />
 {:else if inApp}
   <Header href="/">
-    <svelte:fragment slot="platform"><span class="logo" aria-hidden="true">∂</span>typewrit</svelte:fragment>
+    <svelte:fragment slot="platform"><span class="logo" aria-hidden="true"><LogoGlyph /></span>typewrit</svelte:fragment>
     {#if project}<span class="divider" aria-hidden="true"></span><span class="crumb">{project.name}</span>{/if}
     <HeaderUtilities>
       <div id="header-tools"></div> <!-- a page's own tools (the project page: who's here, Share) -->

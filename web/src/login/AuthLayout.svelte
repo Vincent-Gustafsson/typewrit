@@ -3,6 +3,7 @@
   import Asleep from 'carbon-icons-svelte/lib/Asleep.svelte';
   import Light from 'carbon-icons-svelte/lib/Light.svelte';
   import SkewedApp from './SkewedApp.svelte';
+  import LogoGlyph from '../lib/LogoGlyph.svelte';
 
   export let theme: 'g10' | 'g100';
   export let onToggleTheme: () => void;
@@ -12,7 +13,7 @@
 
 <div class="login">
   <section class="hero">
-    <div class="brand"><span class="logo big">∂</span>typewrit</div>
+    <div class="brand"><span class="logo big" aria-hidden="true"><LogoGlyph /></span>typewrit</div>
 
     <div class="pitch">
       <h1>Writing reports can be <span class="gradient-text">fun.</span></h1>
