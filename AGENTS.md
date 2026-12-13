@@ -18,12 +18,22 @@ An Overleaf-style editor for short university reports, for me and possibly class
 
 ## Status
 
-Now: the deployment pipeline, built around **placeholder** apps before the real rewrite starts.
+✅ Repo skeleton: placeholder `server/` and `web/`, production Dockerfiles, `compose.yaml` for dev.
 
-1. ✅ Repo skeleton: placeholder `server/` and `web/`, production Dockerfiles, `compose.yaml` for dev.
-2. Helm chart in `deploy/`: web, server, Postgres (CNPG), Umami, ingress.
-3. Argo CD Application (prod only) + GitHub Actions: build images to GHCR, commit the new tags to the chart.
-4. Try it on Docker Desktop's Kubernetes (play the friend: install CNPG), then the friend's cluster.
+**Now: local dev only.** The deployment (Helm chart, Argo CD, GitHub Actions) is postponed until there's something worth deploying; see "Deployment" below for what's decided. A first chart was written and thrown away on purpose. When it's picked up again:
+1. Helm chart in `deploy/`: web, server, Postgres (CNPG), Umami, ingress (Traefik).
+2. Argo CD Application (prod only) + GitHub Actions: build images to GHCR, commit the new tags to the chart.
+3. Try it on Docker Desktop's Kubernetes (play the friend: install CNPG and Traefik), then the friend's cluster.
+
+## Keep it deployable (while developing locally)
+
+Cheap now, annoying to fix later:
+- **All settings from environment variables** (database URL, issuer, folders). No hard-coded hosts or addresses; the browser uses `location.origin`.
+- **State only in Postgres and one folder** (`PROJECTS_DIR`), which becomes one volume in Kubernetes. Nothing important lives anywhere else in a container.
+- **Migrations run when the server starts**, so deploying is just starting the new version.
+- **Keep `/healthz` and `/readyz`** working in the real server (liveness without the database, readiness with it).
+- **Auth like production:** a Keycloak in the local compose stands in for the friend's, with the same realm setup (providers `google`, `github`, `microsoft`; the app's own buttons with `kc_idp_hint`). Switching to his is then only a change of issuer.
+- Write down every new env var, service or volume in `compose.yaml` here, so the chart can be written from it later without guessing.
 
 ## Layout
 
@@ -57,4 +67,9 @@ Type-check the server without Node on the host: run `npm ci && npx tsc` in a `no
 - **Keycloak:** hosted by the friend, not in our chart. Our realm `typewrit` there (ideally reachable as `auth.typewrit.app`); the chart only gets the issuer URL. **No Keycloakify:** the login page is the app's own; its "Continue with Google / GitHub / Microsoft" buttons send `kc_idp_hint=<provider>` so Keycloak goes straight to the provider and never shows its own pages. Realm side: providers named `google`, `github`, `microsoft`; first login asks nothing; no account linking; duplicate emails allowed. First login lands on the app's own `/welcome` (name, ToS).
 - **Umami** for anonymous visit analytics, in the chart, using its own database in the same Postgres.
 - Secrets are never committed. Until we know the friend's secrets tool, the chart expects Secrets with fixed names, created once by hand (listed in the chart's README).
-- Open questions for the friend: CNPG version (the `Database` resource needs ≥ 1.25), storage class, ingress controller (and WebSockets through it), secrets tool, backup bucket, `auth.typewrit.app`, realm-only admin access.
+- **The server:** exactly 1 replica with the `Recreate` strategy (collaboration and compile state live in memory, and the projects volume is ReadWriteOnce). Umami gets its own host, `umami.typewrit.app`; its database password must be URL-safe (it goes into a `postgresql://` URL), and its first login `admin` / `umami` must be changed right after the first deploy.
+- **Traffic:** the friend's cluster opens no ports. A Cloudflare Tunnel (`typewrit`, configured in the Cloudflare dashboard) routes `typewrit.app` and `*.typewrit.app` to `http://traefik.kube-system.svc.cluster.local:80`, so **Traefik** is the ingress controller (`ingressClassName: traefik`) and our Ingress decides by host and path (`/api` → server, `/` → web). Cloudflare terminates TLS: no certificates or cert-manager in the cluster. New subdomains (`umami.`, later `auth.` if his Keycloak gets an Ingress) work without touching the tunnel, as long as they're one level deep (Cloudflare's certificate covers `*.typewrit.app`, not `a.b.typewrit.app`). WebSockets pass through both.
+  - Traefik sees plain HTTP from cloudflared, so apps behind it see `X-Forwarded-Proto: http` unless Traefik trusts the tunnel's headers. Our app builds URLs from `location.origin` in the browser and doesn't care; Keycloak (his) needs a fixed `https://auth.typewrit.app` hostname or Traefik trusting the tunnel.
+  - Visitor country and IP arrive as Cloudflare's `CF-IPCountry` / `CF-Connecting-IP` headers.
+- Checking a chart without a cluster: `helm lint` / `helm template` with the `alpine/helm:3` image in Docker, then `ghcr.io/yannh/kubeconform` with the datreeio CRD catalog for the CNPG kinds. Pinned images that exist: `ghcr.io/cloudnative-pg/postgresql:18`, `ghcr.io/umami-software/umami:3.5.1`.
+- Open questions for the friend: CNPG version (the `Database` resource needs ≥ 1.25), storage class (`local-path` if it's k3s, which Traefik in `kube-system` suggests), secrets tool, backup bucket, `auth.typewrit.app`, realm-only admin access.
