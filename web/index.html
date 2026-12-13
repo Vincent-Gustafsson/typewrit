@@ -4,6 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>typewrit · Writing reports can be fun</title>
+    <script>
+      // Before any CSS loads, so dark mode doesn't start with a white flash
+      (function () {
+        var m = document.cookie.match(/(?:^|; )typewrit-theme=(g10|g100)(?:;|$)/);
+        var dark = m ? m[1] === 'g100' : matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.setAttribute('theme', dark ? 'g100' : 'g10');
+      })();
+    </script>
+    <style>
+      :root[theme='g10'] { background: #f4f4f4; }
+      :root[theme='g100'] { background: #161616; }
+    </style>
   </head>
   <body>
     <div id="app"></div>

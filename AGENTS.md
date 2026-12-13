@@ -18,7 +18,10 @@ An Overleaf-style editor for short university reports, for me and possibly class
 
 ## Status
 
-✅ Repo skeleton: placeholder `server/` and `web/`, production Dockerfiles, `compose.yaml` for dev.
+- ✅ Repo skeleton: production Dockerfiles, `compose.yaml` for dev.
+- ✅ Local Keycloak (headless, OAuth only) with the fake provider for tests.
+- ✅ Login end to end: login page, `/welcome` sign-up, home placeholder, logout (see "Auth" below).
+- Next: projects (table, API, home page list).
 
 **Now: local dev only.** The deployment (Helm chart, Argo CD, GitHub Actions) is postponed until there's something worth deploying; see "Deployment" below for what's decided. A first chart was written and thrown away on purpose. When it's picked up again:
 1. Helm chart in `deploy/`: web, server, Postgres (CNPG), Umami, ingress (Traefik).
@@ -41,19 +44,27 @@ Cheap now, annoying to fix later:
 compose.yaml   # dev: db (Postgres 18), keycloak, server, web
 db/init/       # creates Keycloak's database (runs only when the Postgres volume is new)
 keycloak/import/ # realms imported on Keycloak's first start: typewrit, dev-idp
-server/        # API: Hono on Node 24, runs the .ts directly (type stripping). Placeholder for now
-web/           # Svelte 5 + Vite. Dockerfile: `dev` stage (Vite) for compose, default stage nginx with the static build
+server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
+  src/index.ts   # routes; runs the migrations at startup
+  src/auth.ts    # token check, requireUser, TOS_VERSION
+  src/db/        # Drizzle schema + generated SQL migrations
+web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for compose, default stage nginx with the static build
+  src/App.svelte # theme, tiny router: /callback, /terms, /privacy, else login / sign-up / (header +) home
+  src/login/     # AuthLayout (the old login page's hero + panel), Login, Signup, SkewedApp + MiniEditor (the demo card), LogoGoogle/LogoMicrosoft (Carbon has no such icons)
+  src/Doc.svelte # placeholder Terms / Privacy
+  src/lib/       # auth.ts (oidc-client-ts), api.ts (fetch with the token), latex-language.ts + monaco-theme.ts (from typewrit-old), latex-lite.ts (the demo's toy preview)
 ```
 
 ## Dev
 
 `docker compose up --watch`, then http://localhost:8173 (Vite proxies `/api` to the server, `/realms` and `/resources` to Keycloak). Port 8173 because Windows reserves 5141–5240. Credentials in `compose.yaml` are dev-only. Volume: `typewrit_postgres` (app and Keycloak databases).
 
+- **The user runs `docker compose up --watch`** in their own terminal. The agent works with the running stack (logs, exec, requests) and only restarts or rebuilds a single service when a change needs it, saying so. If the stack isn't running, ask the user to start it.
 - A plain `docker compose up -d` doesn't rebuild: after changing `vite.config.ts`, `package.json` or a Dockerfile, use `--build` (or `--watch`, which rebuilds on those files).
 
 ### Keycloak (local stand-in for the friend's)
 
-Keycloak 26.8 (`start-dev`), database `keycloak` in the shared Postgres. Admin console: http://localhost:8080/admin (`admin` / `admin`). Issuer: `http://localhost:8173/realms/typewrit` (Keycloak takes the host from the request; Vite keeps `Host` unchanged).
+Keycloak 26.8 (`start-dev`), database `keycloak` in the shared Postgres. Admin console: http://localhost:8180/admin (`admin` / `admin`). Issuer: `http://localhost:8173/realms/typewrit` (Keycloak takes the host from the request; Vite keeps `Host` unchanged).
 
 - **Realm `typewrit`** (`keycloak/import/typewrit-realm.json`), headless, like production:
   - Client `typewrit-web`: public, PKCE S256, redirects and post-logout redirects `http://localhost:8173/*`.
@@ -65,16 +76,36 @@ Keycloak 26.8 (`start-dev`), database `keycloak` in the shared Postgres. Admin c
 - Realm files are imported only when the realm doesn't exist. After editing one: delete the realm (admin console or `DELETE /admin/realms/<name>`) and `docker compose restart keycloak`. `${VAR:default}` placeholders in them are filled from Keycloak's environment.
 - Verified with a script that logs in like a browser (`kc_idp_hint=dev` → fake provider's form → back with a code → PKCE token exchange): no `typewrit` page shown; dev, ada and dev2 get their own `sub` (dev2 ≠ dev despite the same email); logging in again gives the same `sub`; tokens carry `given_name` and `email`. Browsers send Keycloak's `Secure` cookies to `http://localhost`; a test client must too.
 
-Type-check the server without Node on the host: run `npm ci && npx tsc` in a `node:24-slim` container on a copy of `server/`.
+- Keycloak's host port is **8180**, not 8080: CVAT's Traefik (another project on this machine, auto-restarting) holds 8080.
 
-## Placeholder apps
+### Checks without Node on the host
 
-- `server/src/index.ts`:
-  - `GET /healthz`: liveness, answers without touching the database (a database outage must not restart the pod).
-  - `GET /readyz`: readiness, `select 1` against Postgres; 503 takes the pod out of the Service without restarting it.
-  - `GET /api/status`: `{ api, version (APP_VERSION), postgres (server version) }`, shown by the page.
-  - Reads `DATABASE_URL`. Closes cleanly on SIGTERM.
-- `web/`: one page with the motto and the status line ("Postgres 18.x connected"). Production image: `nginx-unprivileged` on port 8080, `/healthz`, SPA fallback to `index.html`, `/assets/` cached forever. No `/api` proxy in nginx: in production the **ingress** routes `/api` to the server.
+Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app` first, so no `node_modules` lands on the host):
+- server: `npm ci && npx tsc`. Migrations: edit `src/db/schema.ts`, then `npx drizzle-kit generate --name <what>` and copy `src/db/migrations` back.
+- web: `npm ci && npx svelte-check --threshold error && npx vite build`. The web app uses **TypeScript 6**: svelte-check needs `^6` or `^7.1`, and 7.1 isn't released yet. The server uses 7.0.
+- Lockfiles: run `npm install` in such a container and copy `package-lock.json` back.
+
+## Auth
+
+- **Login:** the app's buttons call `loginWith(provider)` → `signinRedirect` with `kc_idp_hint` (PKCE, `oidc-client-ts`, user kept in sessionStorage, silent renewal with the refresh token). Keycloak redirects back to `/callback`, which `currentUser()` handles. "Continue as test user" (the fake provider) is shown in dev builds only (`import.meta.env.DEV`). Logout is `signoutRedirect` (sends the ID token, so Keycloak asks nothing) and ends the Keycloak session, but not the provider's: the next "Continue with X" logs straight back in as the same account.
+- **Server** (`server/src/auth.ts`): `authenticated` checks the access token with `jose` (Keycloak's keys from `OIDC_JWKS_URL`, issuer from `OIDC_ISSUER` (comma-separated list allowed), `typ` Bearer, `azp` `OIDC_CLIENT_ID`; ID tokens are refused). `requireUser` additionally needs a `users` row with `tos_version >= TOS_VERSION`, else 403 `signup required`.
+  - `GET /api/me`: `{ signedUp: true, user: { id, name } }` or `{ signedUp: false, suggestedName (given_name), tosVersion }`.
+  - `POST /api/signup` `{ name (1–80 chars), tosVersion }`: creates or updates the row (name, email from the token, `tos_version`, `tos_accepted_at`). Every other `/api` route sits behind `requireUser`.
+  - The display name is ours: nothing overwrites it from the token later.
+- **`users`**: `id` (Keycloak `sub`), `name`, `email` (may repeat: no account linking), `tos_version`, `tos_accepted_at`, `created_at`. Raising `TOS_VERSION` sends everyone back to `/welcome` (the sign-up page, shown at whatever URL they opened).
+- `/terms` and `/privacy` are placeholders (`Doc.svelte`) until the real texts exist.
+- Server env (compose): `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID`.
+- Theme: cookie `typewrit-theme` (`g10` / `g100`), else the OS; `index.html` sets it before CSS loads; the header toggles it.
+- **Design rule:** screens copy typewrit-old's design exactly (its components, CSS and `design/DESIGN.md` in `../typewrit-old`); only what new features need changes. List the deliberate differences when porting.
+- **Login and sign-up** = the old Keycloakify login page (`keycloak-theme/src/login/pages/Auth.svelte`), ported 1:1 into `login/AuthLayout.svelte`: left hero on the page colour (brand 32 px, "Writing reports can be **fun.**" 56/64 px light, the pitch, the demo card with real Monaco and the fake PDF, rising in once Monaco has drawn), right panel on `--cds-layer-01` with the theme toggle (48 px, top right) and a 400 px column; below 1000 px only the panel. Differences, because login is OAuth only: no email/password form, no Log in | Register switch, no "or with email", no remember me / forgot password; instead h2 "Welcome", full-width tertiary provider buttons (+ the dev-only test user) and the Terms/Privacy links. The sign-up page (`/welcome`, new) uses the same layout: h2 "Nice to meet you", the 48 px name field on `--cds-field-02`, the ToS checkbox, the 56 px `.btn-main` "Start writing". No app header on these pages.
+- Brand (`web/src/app.css`, from typewrit-old, together with `--surface-shadow`, `--btn-*`, `--divider`, `--pdf-bg`, `--notice-shadow`, `.btn-main` and the header tweaks): `--brand-gradient` per theme (light `#0f62fe → #8a3ffc → #d02670`, dark `#78a9ff → #be95ff → #ff7eb6`), `.logo` (gradient square, italic Georgia ∂, 24 px; `.logo.big` 32 px), `.gradient-text` (the "fun" in the motto).
+- Verified in headless Chrome, light and dark: login as dev → sign-up page with "Dev" prefilled → accept → "Welcome, Dev" → reload stays logged in → logout back to the login page. dev2 (same email) gets a separate `users` row. With a script: not signed up → `/api/me` says so and other routes answer 403; an ID token as Bearer → 401.
+
+## Server basics
+
+- `GET /healthz`: liveness, answers without touching the database (a database outage must not restart the pod).
+- `GET /readyz`: readiness, `select 1` against Postgres; 503 takes the pod out of the Service without restarting it.
+- Closes cleanly on SIGTERM. Production web image: `nginx-unprivileged` on port 8080, `/healthz`, SPA fallback to `index.html`, `/assets/` cached forever. No `/api` proxy in nginx: in production the **ingress** routes `/api` to the server.
 
 ## Deployment (decided)
 

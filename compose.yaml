@@ -35,7 +35,7 @@ services:
       MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-unset}
     volumes:
       - ./keycloak/import:/opt/keycloak/data/import:ro
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["127.0.0.1:8180:8080"]
     depends_on:
       db: { condition: service_healthy }
 
@@ -44,6 +44,9 @@ services:
     command: ["npm", "run", "dev"]
     environment:
       DATABASE_URL: postgres://typewrit:typewrit@db:5432/typewrit
+      OIDC_ISSUER: http://localhost:8173/realms/typewrit
+      OIDC_JWKS_URL: http://keycloak:8080/realms/typewrit/protocol/openid-connect/certs
+      OIDC_CLIENT_ID: typewrit-web
     depends_on:
       db: { condition: service_healthy }
     develop:
