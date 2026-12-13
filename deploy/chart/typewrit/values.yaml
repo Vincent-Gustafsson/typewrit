@@ -2,7 +2,7 @@
 
 # Written by CI (.github/workflows/build.yaml) on every build: keep these two lines as they are
 serverTag: "4dd0a9a"
-webTag: "4cf1680"
+webTag: "b98917b"
 
 images:
   server: ghcr.io/vincent-gustafsson/typewrit-server
