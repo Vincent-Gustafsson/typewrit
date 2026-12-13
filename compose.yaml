@@ -1,5 +1,3 @@
-# Dev environment: docker compose up --watch, then http://localhost:8173
-# All credentials here are for local development only. Production runs on Kubernetes (deploy/).
 services:
   db:
     image: postgres:18-alpine
@@ -8,7 +6,8 @@ services:
       POSTGRES_PASSWORD: typewrit
       POSTGRES_DB: typewrit
     volumes:
-      - pgdata:/var/lib/postgresql # Postgres 18+ keeps its data under here (not .../data)
+      - postgres:/var/lib/postgresql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
     ports: ["127.0.0.1:5432:5432"]
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "typewrit"]
@@ -16,7 +15,30 @@ services:
       timeout: 3s
       retries: 30
 
-  # The API (Hono, port 3000). Only reachable through the web dev server's proxy.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      KC_HOSTNAME_STRICT: "false"
+      KC_PROXY_HEADERS: xforwarded
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-unset}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-unset}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-unset}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-unset}
+      MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-unset}
+      MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-unset}
+    volumes:
+      - ./keycloak/import:/opt/keycloak/data/import:ro
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+
   server:
     build: ./server
     command: ["npm", "run", "dev"]
@@ -29,7 +51,6 @@ services:
         - { action: sync, path: ./server/src, target: /app/src }
         - { action: rebuild, path: ./server/package.json }
 
-  # The web app (Vite dev server), http://localhost:8173
   web:
     build: { context: ./web, target: dev }
     ports: ["127.0.0.1:8173:5173"]
@@ -42,4 +63,4 @@ services:
         - { action: rebuild, path: ./web/index.html }
 
 volumes:
-  pgdata:
+  postgres:

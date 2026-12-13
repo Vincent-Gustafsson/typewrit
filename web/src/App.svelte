@@ -1,5 +1,4 @@
 <script lang="ts">
-  // Placeholder page: shows that the web app, the API and Postgres are all connected.
   type Status = { api: string; version: string; postgres: string | null; error?: string };
 
   let status = $state<Status | null>(null);

@@ -1,0 +1,146 @@
+{
+  "realm": "typewrit",
+  "displayName": "typewrit",
+  "enabled": true,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "loginWithEmailAllowed": false,
+  "registrationEmailAsUsername": false,
+  "duplicateEmailsAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "requiredActions": [
+    {
+      "alias": "VERIFY_PROFILE",
+      "name": "Verify Profile",
+      "providerId": "VERIFY_PROFILE",
+      "enabled": false,
+      "defaultAction": false,
+      "priority": 90,
+      "config": {}
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "typewrit-web",
+      "name": "typewrit",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:8173/*"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8173/*"
+      }
+    }
+  ],
+  "authenticationFlows": [
+    {
+      "alias": "first login silent",
+      "description": "First login through a provider: create the user, ask nothing, never link to an existing user",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "idp-create-user-if-unique",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false
+        }
+      ]
+    }
+  ],
+  "identityProviderMappers": [
+    {
+      "name": "username",
+      "identityProviderAlias": "google",
+      "identityProviderMapper": "oidc-username-idp-mapper",
+      "config": { "syncMode": "IMPORT", "target": "LOCAL", "template": "${ALIAS}.${CLAIM.sub}" }
+    },
+    {
+      "name": "username",
+      "identityProviderAlias": "github",
+      "identityProviderMapper": "oidc-username-idp-mapper",
+      "config": { "syncMode": "IMPORT", "target": "LOCAL", "template": "${ALIAS}.${CLAIM.id}" }
+    },
+    {
+      "name": "username",
+      "identityProviderAlias": "microsoft",
+      "identityProviderMapper": "oidc-username-idp-mapper",
+      "config": { "syncMode": "IMPORT", "target": "LOCAL", "template": "${ALIAS}.${CLAIM.id}" }
+    },
+    {
+      "name": "username",
+      "identityProviderAlias": "dev",
+      "identityProviderMapper": "oidc-username-idp-mapper",
+      "config": { "syncMode": "IMPORT", "target": "LOCAL", "template": "${ALIAS}.${CLAIM.sub}" }
+    }
+  ],
+  "identityProviders": [
+    {
+      "alias": "google",
+      "providerId": "google",
+      "enabled": true,
+      "trustEmail": true,
+      "firstBrokerLoginFlowAlias": "first login silent",
+      "config": {
+        "clientId": "${GOOGLE_CLIENT_ID:unset}",
+        "clientSecret": "${GOOGLE_CLIENT_SECRET:unset}",
+        "syncMode": "IMPORT"
+      }
+    },
+    {
+      "alias": "github",
+      "providerId": "github",
+      "enabled": true,
+      "trustEmail": true,
+      "firstBrokerLoginFlowAlias": "first login silent",
+      "config": {
+        "clientId": "${GITHUB_CLIENT_ID:unset}",
+        "clientSecret": "${GITHUB_CLIENT_SECRET:unset}",
+        "syncMode": "IMPORT"
+      }
+    },
+    {
+      "alias": "microsoft",
+      "providerId": "microsoft",
+      "enabled": true,
+      "trustEmail": true,
+      "firstBrokerLoginFlowAlias": "first login silent",
+      "config": {
+        "clientId": "${MICROSOFT_CLIENT_ID:unset}",
+        "clientSecret": "${MICROSOFT_CLIENT_SECRET:unset}",
+        "syncMode": "IMPORT"
+      }
+    },
+    {
+      "alias": "dev",
+      "displayName": "Dev (fake provider, dev only)",
+      "providerId": "keycloak-oidc",
+      "enabled": true,
+      "trustEmail": true,
+      "firstBrokerLoginFlowAlias": "first login silent",
+      "config": {
+        "authorizationUrl": "http://localhost:8173/realms/dev-idp/protocol/openid-connect/auth",
+        "tokenUrl": "http://keycloak:8080/realms/dev-idp/protocol/openid-connect/token",
+        "disableUserInfo": "true",
+        "jwksUrl": "http://keycloak:8080/realms/dev-idp/protocol/openid-connect/certs",
+        "useJwksUrl": "true",
+        "validateSignature": "true",
+        "clientId": "typewrit-broker",
+        "clientSecret": "dev-broker-secret",
+        "clientAuthMethod": "client_secret_post",
+        "defaultScope": "openid profile email",
+        "pkceEnabled": "true",
+        "pkceMethod": "S256",
+        "syncMode": "IMPORT"
+      }
+    }
+  ]
+}
