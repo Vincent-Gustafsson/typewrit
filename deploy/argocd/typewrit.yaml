@@ -1,0 +1,26 @@
+# Production: typewrit.app on the friend's cluster. He applies this once (kubectl apply -n argocd -f ...);
+# from then on every commit to main (CI writes the new image tags) is deployed automatically.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: typewrit
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Vincent-Gustafsson/typewrit.git
+    targetRevision: main
+    path: deploy/chart/typewrit
+    helm:
+      releaseName: typewrit
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: typewrit
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

@@ -30,11 +30,11 @@
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["http://localhost:8173/*"],
+      "redirectUris": ["${APP_URL:http://localhost:8173}/*"],
       "webOrigins": ["+"],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:8173/*"
+        "post.logout.redirect.uris": "${APP_URL:http://localhost:8173}/*"
       }
     }
   ],
@@ -127,10 +127,10 @@
       "trustEmail": true,
       "firstBrokerLoginFlowAlias": "first login silent",
       "config": {
-        "authorizationUrl": "http://localhost:8173/realms/dev-idp/protocol/openid-connect/auth",
-        "tokenUrl": "http://keycloak:8080/realms/dev-idp/protocol/openid-connect/token",
+        "authorizationUrl": "${KC_PUBLIC_URL:http://localhost:8173}/realms/dev-idp/protocol/openid-connect/auth",
+        "tokenUrl": "http://localhost:8080/realms/dev-idp/protocol/openid-connect/token",
         "disableUserInfo": "true",
-        "jwksUrl": "http://keycloak:8080/realms/dev-idp/protocol/openid-connect/certs",
+        "jwksUrl": "http://localhost:8080/realms/dev-idp/protocol/openid-connect/certs",
         "useJwksUrl": "true",
         "validateSignature": "true",
         "clientId": "typewrit-broker",

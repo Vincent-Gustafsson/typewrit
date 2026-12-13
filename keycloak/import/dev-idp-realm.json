@@ -22,7 +22,7 @@
       "secret": "dev-broker-secret",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["http://localhost:8173/realms/typewrit/broker/dev/endpoint"]
+      "redirectUris": ["${KC_PUBLIC_URL:http://localhost:8173}/realms/typewrit/broker/dev/endpoint"]
     }
   ],
   "users": [

@@ -1,0 +1,20 @@
+# Postgres by the CloudNativePG operator (installed in the cluster, not by us). It creates the Secret
+# <release>-db-app with the connection URI, which the server reads.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ .Release.Name }}-db
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  instances: {{ .Values.postgres.instances }}
+  imageName: ghcr.io/cloudnative-pg/postgresql:18
+  bootstrap:
+    initdb:
+      database: typewrit
+      owner: typewrit
+  storage:
+    size: {{ .Values.postgres.size }}
+    {{- with .Values.postgres.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}

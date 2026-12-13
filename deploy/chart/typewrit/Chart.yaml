@@ -1,0 +1,5 @@
+apiVersion: v2
+name: typewrit
+description: typewrit (web, server, Postgres via CloudNativePG, ingress)
+type: application
+version: 0.1.0

@@ -33,10 +33,7 @@ An Overleaf-style editor for short university reports, for me and possibly class
 
 **Roadmap, maybe later:** an "Export to PDF / Word" for Markdown through Pandoc on the server (or Typst with [cmarker](https://typst.app/universe/package/cmarker) + mitex, browser-side, needs Typst 0.15).
 
-**Now: local dev only.** The deployment (Helm chart, Argo CD, GitHub Actions) is postponed until there's something worth deploying; see "Deployment" below for what's decided. A first chart was written and thrown away on purpose. When it's picked up again:
-1. Helm chart in `deploy/`: web, server, Postgres (CNPG), Umami, ingress (Traefik).
-2. Argo CD Application (prod only) + GitHub Actions: build images to GHCR, commit the new tags to the chart.
-3. Try it on Docker Desktop's Kubernetes (play the friend: install CNPG and Traefik), then the friend's cluster.
+**Now: deployment (CI/CD)**, so every later feature ships by pushing to `main`. Built: the Helm chart, the Argo CD Application, the GitHub Actions workflow, the production realm file (see "Deployment" below and `deploy/README.md`). Waiting on: the GitHub repo (public, `Vincent-Gustafsson/typewrit`), the first CI run, and the friend's side (Keycloak at `auth.typewrit.app`, applying the Application). **No trial on Docker Desktop's Kubernetes** (the user's call): it goes straight to the friend's cluster. Umami joins the chart in its own stage.
 
 ## Keep it deployable (while developing locally)
 
@@ -52,8 +49,11 @@ Cheap now, annoying to fix later:
 
 ```
 compose.yaml   # dev: db (Postgres 18), keycloak, server, web
+deploy/        # production: Helm chart, Argo CD Application, README (setup steps)
+.github/       # CI: build images to GHCR, commit the tags to the chart
 db/init/       # creates Keycloak's database (runs only when the Postgres volume is new)
 keycloak/import/ # realms imported on Keycloak's first start: typewrit, dev-idp
+keycloak/production/ # the production realm for the friend's Keycloak
 server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/index.ts   # routes; runs the migrations at startup
   src/auth.ts    # token check, requireUser, TOS_VERSION
@@ -108,14 +108,15 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
 
 ## Auth
 
-- **Login:** the app's buttons call `loginWith(provider)` → `signinRedirect` with `kc_idp_hint` (PKCE, `oidc-client-ts`, user kept in sessionStorage, silent renewal with the refresh token). Keycloak redirects back to `/callback`, which `currentUser()` handles. "Continue as test user" (the fake provider) is shown in dev builds only (`import.meta.env.DEV`). Logout is `signoutRedirect` (sends the ID token, so Keycloak asks nothing) and ends the Keycloak session, but not the provider's: the next "Continue with X" logs straight back in as the same account.
+- **Login:** the app's buttons call `loginWith(provider)` → `signinRedirect` with `kc_idp_hint` (PKCE, `oidc-client-ts`, user kept in sessionStorage, silent renewal with the refresh token). Keycloak redirects back to `/callback`, which `currentUser()` handles (and returns to the page you came from, e.g. an invite link). The browser learns the issuer and client id from `GET /api/config` (no auth; from the server's env: the first `OIDC_ISSUER`), so one build works with any Keycloak. "Continue as test user" (the fake provider) is shown only when the server has `DEV_LOGIN=true` (compose; never in production). Logout is `signoutRedirect` (sends the ID token, so Keycloak asks nothing) and ends the Keycloak session, but not the provider's: the next "Continue with X" logs straight back in as the same account.
 - **Server** (`server/src/auth.ts`): `authenticated` checks the access token with `jose` (Keycloak's keys from `OIDC_JWKS_URL`, issuer from `OIDC_ISSUER` (comma-separated list allowed), `typ` Bearer, `azp` `OIDC_CLIENT_ID`; ID tokens are refused). `requireUser` additionally needs a `users` row with `tos_version >= TOS_VERSION`, else 403 `signup required`.
   - `GET /api/me`: `{ signedUp: true, user: { id, name } }` or `{ signedUp: false, suggestedName (given_name), tosVersion }`.
   - `POST /api/signup` `{ name (1–80 chars), tosVersion }`: creates or updates the row (name, email from the token, `tos_version`, `tos_accepted_at`). Every other `/api` route sits behind `requireUser`.
   - The display name is ours: nothing overwrites it from the token later.
 - **`users`**: `id` (Keycloak `sub`), `name`, `email` (may repeat: no account linking), `tos_version`, `tos_accepted_at`, `created_at`. Raising `TOS_VERSION` sends everyone back to `/welcome` (the sign-up page, shown at whatever URL they opened).
 - `/terms` and `/privacy` are placeholders (`Doc.svelte`) until the real texts exist.
-- Server env (compose): `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID`, `PROJECTS_DIR`.
+- Server env (compose): `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID`, `PROJECTS_DIR`, `DEV_LOGIN`.
+- Realm files take `${APP_URL:http://localhost:8173}` (the app's redirects) and `${KC_PUBLIC_URL:…}` (the dev-idp's browser-facing URL); the fake provider calls dev-idp at `http://localhost:8080` (Keycloak calling itself). `keycloak/production/typewrit-realm.json` is the production realm: no `dev` provider, redirects `https://typewrit.app/*`, provider credentials as placeholders.
 - Theme: cookie `typewrit-theme` (`g10` / `g100`), else the OS; `index.html` sets it before CSS loads; the header toggles it.
 - **Design rule:** screens copy typewrit-old's design exactly (its components, CSS and `design/DESIGN.md` in `../typewrit-old`); only what new features need changes. List the deliberate differences when porting.
 - **Login and sign-up** = the old Keycloakify login page (`keycloak-theme/src/login/pages/Auth.svelte`), ported 1:1 into `login/AuthLayout.svelte`: left hero on the page colour (brand 32 px, "Writing reports can be **fun.**" 56/64 px light, the pitch, the demo card with real Monaco and the fake PDF, rising in once Monaco has drawn), right panel on `--cds-layer-01` with the theme toggle (48 px, top right) and a 400 px column; below 1000 px only the panel. Differences, because login is OAuth only: no email/password form, no Log in | Register switch, no "or with email", no remember me / forgot password; instead h2 "Welcome", full-width tertiary provider buttons (+ the dev-only test user) and the Terms/Privacy links. The sign-up page (`/welcome`, new) uses the same layout: h2 "Nice to meet you", the 48 px name field on `--cds-field-02`, the ToS checkbox, the 56 px `.btn-main` "Start writing". No app header on these pages.
@@ -235,5 +236,10 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
 - **Traffic:** the friend's cluster opens no ports. A Cloudflare Tunnel (`typewrit`, configured in the Cloudflare dashboard) routes `typewrit.app` and `*.typewrit.app` to `http://traefik.kube-system.svc.cluster.local:80`, so **Traefik** is the ingress controller (`ingressClassName: traefik`) and our Ingress decides by host and path (`/api` → server, `/` → web). Cloudflare terminates TLS: no certificates or cert-manager in the cluster. New subdomains (`umami.`, later `auth.` if his Keycloak gets an Ingress) work without touching the tunnel, as long as they're one level deep (Cloudflare's certificate covers `*.typewrit.app`, not `a.b.typewrit.app`). WebSockets pass through both.
   - Traefik sees plain HTTP from cloudflared, so apps behind it see `X-Forwarded-Proto: http` unless Traefik trusts the tunnel's headers. Our app builds URLs from `location.origin` in the browser and doesn't care; Keycloak (his) needs a fixed `https://auth.typewrit.app` hostname or Traefik trusting the tunnel.
   - Visitor country and IP arrive as Cloudflare's `CF-IPCountry` / `CF-Connecting-IP` headers.
+- **As built** (`deploy/`, details in `deploy/README.md`):
+  - Chart `deploy/chart/typewrit`: server Deployment (1 replica, `Recreate`, uid/gid/fsGroup 1000 = TeX Live's `texlive`, probes `/healthz` startup+liveness and `/readyz` readiness), PVC `typewrit-projects` for `PROJECTS_DIR` (kept on uninstall), web Deployment (nginx, `/healthz`), CNPG `Cluster` `typewrit-db` (database and owner `typewrit`; the server reads `uri` from the generated `typewrit-db-app` Secret; kept on uninstall), one Ingress for `host` (`/api` → 3000, `/collab` → 3001, `/` → web 8080). Values: `serverTag` / `webTag` (written by CI), `host`, `oidc` (issuer, JWKS URL, client id), `devLogin` (false), sizes and storage classes.
+  - `deploy/argocd/typewrit.yaml`: the Application (path `deploy/chart/typewrit`, release `typewrit`, namespace `typewrit`, automated sync with prune and self-heal).
+  - `.github/workflows/build.yaml`: on push to `main` touching `server/`, `web/` or the workflow: builds only the changed images (the server job frees runner disk first: TeX Live), pushes `ghcr.io/vincent-gustafsson/typewrit-{server,web}:<short sha>` (labelled with the repo, so GHCR links them), then commits `deploy: <sha>` with the new tags to `values.yaml` (as `github-actions[bot]`; such commits start no workflow). Pull before pushing after a build.
+  - Not needed yet: hand-made Secrets (none until Umami and the provider credentials, which live in his Keycloak).
 - Checking a chart without a cluster: `helm lint` / `helm template` with the `alpine/helm:3` image in Docker, then `ghcr.io/yannh/kubeconform` with the datreeio CRD catalog for the CNPG kinds. Pinned images that exist: `ghcr.io/cloudnative-pg/postgresql:18`, `ghcr.io/umami-software/umami:3.5.1`.
-- Open questions for the friend: CNPG version (the `Database` resource needs ≥ 1.25), storage class (`local-path` if it's k3s, which Traefik in `kube-system` suggests), secrets tool, backup bucket, `auth.typewrit.app`, realm-only admin access.
+- Open questions for the friend: CNPG version (the `Database` resource for Umami needs ≥ 1.25), storage class (`local-path` if it's k3s, which Traefik in `kube-system` suggests), secrets tool, backup bucket, `auth.typewrit.app`, realm-only admin access.
