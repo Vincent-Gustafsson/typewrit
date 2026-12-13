@@ -6,6 +6,15 @@
   import ArrowLeft from 'carbon-icons-svelte/lib/ArrowLeft.svelte';
   import ArrowsHorizontal from 'carbon-icons-svelte/lib/ArrowsHorizontal.svelte';
   import Settings from 'carbon-icons-svelte/lib/Settings.svelte';
+  import Renew from 'carbon-icons-svelte/lib/Renew.svelte';
+  import Download from 'carbon-icons-svelte/lib/Download.svelte';
+  import Printer from 'carbon-icons-svelte/lib/Printer.svelte';
+  import Close from 'carbon-icons-svelte/lib/Close.svelte';
+  import ZoomIn from 'carbon-icons-svelte/lib/ZoomIn.svelte';
+  import ZoomOut from 'carbon-icons-svelte/lib/ZoomOut.svelte';
+  import FitToWidth from 'carbon-icons-svelte/lib/FitToWidth.svelte';
+  import PdfView from './PdfView.svelte';
+  import { parseLog, type LatexError } from '../lib/latex-log';
   import { HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
   import * as Y from 'yjs';
   import Editor from './Editor.svelte';
@@ -16,7 +25,7 @@
   import SymbolPalette from './SymbolPalette.svelte';
   import { kits, languageOf } from '../lib/kits';
   import { editorSettings, fontSizes } from '../lib/editor-settings';
-  import { api, json, type Project } from '../lib/api';
+  import { api, apiBytes, json, type Project } from '../lib/api';
   import { getToken } from '../lib/auth';
 
   export let id: string;
@@ -56,9 +65,99 @@
   provider.setAwarenessField('user', { id: user.id, name: user.name });
   $: provider.setAwarenessField('file', current);
 
-  function onMessage(msg: { type: string }) {
-    if (msg.type === 'project') loadProject();
+  // --- LaTeX compiles (on the server): it tells us when one starts and finishes; then we fetch the PDF ---
+  let pdfData: Uint8Array | undefined; // the latest good PDF
+  let pdfUrl = ''; // the same as a blob URL, for Download and Print
+  let errors: LatexError[] = [];
+  let log = '';
+  let compiling = false;
+  let shown = 0; // version of the build on screen; messages can overtake the PDF fetch
+  let started = 0; // when the running compile started, for "Compiled · 1.4 s"
+  let took = 0;
+  let errorClosed = false;
+
+  type Message = { type: 'project' } | { type: 'compiling' } | { type: 'compiled'; version: number; ok: boolean; log?: string };
+  async function onMessage(msg: Message) {
+    if (msg.type === 'project') return loadProject();
+    if (msg.type === 'compiling') {
+      started = performance.now();
+      return void (compiling = true);
+    }
+    if (msg.type !== 'compiled' || msg.version <= shown) return;
+    compiling = false;
+    took = started ? (performance.now() - started) / 1000 : 0;
+    started = 0;
+    if (!msg.ok) {
+      shown = msg.version;
+      errorClosed = false;
+      log = msg.log ?? '';
+      errors = parseLog(log);
+      // Just opened the project? The last good PDF is still on the server.
+      if (!pdfData) showPdf(await apiBytes(`/projects/${id}/pdf`).catch(() => undefined));
+      return;
+    }
+    const bytes = await apiBytes(`/projects/${id}/pdf`).catch(() => undefined);
+    if (!bytes || msg.version <= shown) return;
+    shown = msg.version;
+    showPdf(bytes);
+    errors = [];
+    log = '';
   }
+  function showPdf(bytes: Uint8Array | undefined) {
+    if (!bytes) return;
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    pdfUrl = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+    pdfData = bytes;
+  }
+  onDestroy(() => pdfUrl && URL.revokeObjectURL(pdfUrl));
+
+  const recompile = () => provider.sendStateless(JSON.stringify({ type: 'compile' }));
+  // Errors belong to the file the log names; the old "! message" form names none: the main file
+  const fileOf = (e: LatexError) => e.file ?? project?.mainFile;
+  $: fileErrors = errors.filter((e) => fileOf(e) === current);
+  function where(e: LatexError) {
+    const at = e.line ? `line ${e.line}` : e.line === null ? 'end of file' : '';
+    return [fileOf(e), at].filter(Boolean).join(', ');
+  }
+  async function goTo(e: LatexError) {
+    const file = fileOf(e);
+    if (file && file !== current && files?.has(file)) {
+      openFile(file);
+      await tick();
+      await new Promise(requestAnimationFrame);
+    }
+    editor?.jump(e.line);
+  }
+
+  let logOpen = false;
+  let logBox: HTMLDivElement;
+  $: if (!errors.length) logOpen = false;
+  const isErrorLine = (l: string) => /^(\.\/.+?:\d+: |! )/.test(l);
+  async function toggleLog() {
+    logOpen = !logOpen;
+    if (!logOpen) return;
+    await tick();
+    logBox?.querySelector('.hit')?.scrollIntoView({ block: 'center' });
+  }
+
+  let viewer: PdfView;
+  let zoom = 1;
+  let fit = true;
+  let pages = 0;
+
+  // Ctrl+P / the printer button: the browser's own PDF viewer prints it from a hidden frame
+  let printFrame: HTMLIFrameElement | undefined;
+  function printPdf() {
+    if (!pdfUrl) return;
+    printFrame?.remove();
+    const f = (printFrame = document.createElement('iframe'));
+    f.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden';
+    f.onload = () => f.contentWindow?.print();
+    f.src = pdfUrl;
+    document.body.append(f);
+  }
+  onDestroy(() => printFrame?.remove());
+  const pdfName = (p: Project) => `${p.name.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
 
   // --- The files, and the one that's open (remembered per project) ---
   let files: Y.Map<unknown> | undefined;
@@ -89,6 +188,7 @@
   }
   async function setMain(path: string) {
     project = await api<Project>(`/projects/${id}`, json('PATCH', { mainFile: path }));
+    if (project.type === 'latex') recompile();
   }
 
   let editor: Editor;
@@ -138,14 +238,23 @@
   }
 
   function keydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') logOpen = false;
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === 'e') {
       e.preventDefault();
       if (files) quickOpen = true;
     }
-    if (k === 's') e.preventDefault(); // everything is saved as you type
+    if (k === 's') {
+      e.preventDefault(); // everything is saved as you type, so Ctrl+S recompiles
+      if (latex && files && !compiling) recompile();
+    }
+    if (k === 'p' && latex) {
+      e.preventDefault();
+      printPdf();
+    }
   }
+  $: latex = project?.type === 'latex';
 
   $: previewLabel = project?.type === 'markdown' ? 'Preview' : 'PDF';
 </script>
@@ -187,7 +296,7 @@
     </div>
     <div class="body">
       {#if text && files}
-        <Editor bind:this={editor} {files} {text} path={current} mainFile={project?.mainFile ?? ''} awareness={provider.awareness ?? undefined} {theme} />
+        <Editor bind:this={editor} {files} {text} path={current} mainFile={project?.mainFile ?? ''} awareness={provider.awareness ?? undefined} {theme} errors={fileErrors} />
       {:else if upload}
         <FilePreview projectId={id} path={current} blob={upload.blob} size={upload.size} />
       {:else}
@@ -202,12 +311,67 @@
 
 {#snippet previewPane()}
   <section class="pane preview-pane">
-    <div class="pane-bar">
-      <span class="label">{previewLabel}</span>
-    </div>
-    <div class="body preview-soon">
-      <p>The preview comes in the next stages.</p>
-    </div>
+    {#if latex}
+      <div class="pane-bar">
+        <span class="label">PDF</span>
+        <div class="tools">
+          {#if pdfData}
+            <Button kind="ghost" size="field" iconOnly icon={ZoomOut} iconDescription="Zoom out" tooltipPosition="bottom" on:click={() => viewer.zoomBy(1 / 1.2)} />
+            <button class="pct" title="Actual size" on:click={() => viewer.actualSize()}>{Math.round(zoom * 100)}%</button>
+            <Button kind="ghost" size="field" iconOnly icon={ZoomIn} iconDescription="Zoom in" tooltipPosition="bottom" on:click={() => viewer.zoomBy(1.2)} />
+            <Button kind="ghost" size="field" iconOnly icon={FitToWidth} iconDescription="Fit width" tooltipPosition="bottom"
+              isSelected={fit} on:click={() => viewer.fitWidth()} />
+            <span class="sep"></span>
+          {/if}
+          <Button kind="ghost" size="field" iconOnly icon={Download} iconDescription="Download PDF" tooltipPosition="bottom"
+            href={pdfUrl || undefined} download={project ? pdfName(project) : 'report.pdf'} disabled={!pdfUrl} />
+          <Button kind="ghost" size="field" iconOnly icon={Printer} iconDescription="Print PDF (Ctrl+P)" tooltipPosition="bottom"
+            on:click={printPdf} disabled={!pdfUrl} />
+        </div>
+        <Button class="btn-main recompile {compiling ? 'busy' : ''}" icon={Renew} on:click={recompile} disabled={!files || compiling}>
+          {compiling ? 'Compiling…' : 'Recompile'}
+        </Button>
+      </div>
+      <div class="body">
+        <PdfView bind:this={viewer} data={pdfData} bind:zoom bind:fit bind:pages />
+        <div class="status">
+          {#if errors.length && !errorClosed}
+            {#key shown}
+              <InlineNotification kind="error" lowContrast focusOnOpen={false} title={errors[0].msg}
+                closeButtonDescription="Hide" on:close={() => { errorClosed = true; logOpen = false; }}>
+                <svelte:fragment slot="subtitleChildren">
+                  {#if where(errors[0])}<button class="jump" title="Go to the error" on:click={() => goTo(errors[0])}>{where(errors[0])}</button>{/if}
+                </svelte:fragment>
+                <button class="bx--link log-link" on:click={toggleLog} aria-expanded={logOpen}>Log</button>
+              </InlineNotification>
+            {/key}
+          {:else if !errors.length && took && shown}
+            {#key shown}
+              <InlineNotification kind="success" lowContrast focusOnOpen={false} timeout={4000} title="Compiled"
+                subtitle="{pages} page{pages === 1 ? '' : 's'} · {took.toFixed(1)} s" closeButtonDescription="Hide" />
+            {/key}
+          {/if}
+          {#if errors.length && logOpen}
+            <div class="log-pop" role="dialog" aria-label="Compile log">
+              <div class="log-head">
+                <span>Compile log</span>
+                <button on:click={() => (logOpen = false)} aria-label="Close log"><Close size={16} /></button>
+              </div>
+              <div class="log-lines" bind:this={logBox}>
+                {#each log.split('\n') as l}<div class:hit={isErrorLine(l)}>{l || ' '}</div>{/each}
+              </div>
+            </div>
+          {/if}
+        </div>
+      </div>
+    {:else}
+      <div class="pane-bar">
+        <span class="label">{previewLabel}</span>
+      </div>
+      <div class="body preview-soon">
+        <p>The preview comes in the next stages.</p>
+      </div>
+    {/if}
   </section>
 {/snippet}
 
@@ -252,6 +416,56 @@
   .offline { flex: none; margin: 0 8px; color: var(--cds-text-helper); }
   .body { flex: 1; min-height: 0; position: relative; }
   .waiting { padding: 16px; }
+  .tools { flex: 1; min-width: 0; display: flex; align-items: center; margin-left: 8px; overflow: hidden; }
+  /* Recompile: the main button, the bar's full height, at its right end */
+  .pane-bar :global(.recompile.bx--btn) { flex: none; height: 47px; min-height: 47px; margin-left: 8px; padding-right: 56px; }
+  .pane-bar :global(.recompile.busy .bx--btn__icon) { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .pct {
+    all: unset; flex: none; cursor: pointer; width: 44px; height: 40px; line-height: 40px; text-align: center;
+    font-size: 12px; font-variant-numeric: tabular-nums; color: var(--cds-text-secondary);
+  }
+  .pct:hover { background: var(--cds-layer-hover-01); color: var(--cds-text-primary); }
+  .pct:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+
+  /* Compile status: a card at the top of the PDF with a bar of the status colour; the log opens below */
+  .status {
+    position: absolute; top: 16px; left: 16px; right: 16px; z-index: 5; max-height: calc(100% - 32px);
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+  }
+  .status > :global(*) { pointer-events: auto; }
+  .status :global(.bx--inline-notification) {
+    --bar: var(--cds-support-error);
+    flex: none; max-width: none; min-height: 48px; margin: 0; border: 0;
+    background: var(--cds-layer-01); color: var(--cds-text-primary);
+    box-shadow: inset 3px 0 0 var(--bar), var(--notice-shadow);
+  }
+  .status :global(.bx--inline-notification--success) { --bar: var(--cds-support-success); }
+  .status :global(.bx--inline-notification::before) { display: none; }
+  .status :global(.bx--inline-notification__icon) { width: 18px; height: 18px; }
+  .status :global(.bx--inline-notification__text-wrapper) { flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+  .status :global(.bx--inline-notification__subtitle) { color: var(--cds-text-secondary); }
+  .status :global(.bx--inline-notification__close-button) { width: 40px; height: 40px; top: 4px; }
+  .jump { all: unset; cursor: pointer; color: var(--cds-text-secondary); }
+  .jump:hover { color: var(--cds-text-primary); text-decoration: underline; }
+  .jump:focus-visible { outline: 2px solid var(--cds-focus); }
+  .log-link { margin-left: 16px; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; }
+  .log-pop {
+    flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column;
+    background: var(--cds-layer-01); box-shadow: var(--notice-shadow);
+  }
+  .log-head {
+    display: flex; align-items: center; justify-content: space-between; flex: none;
+    padding: 4px 4px 4px 16px; border-bottom: 1px solid var(--divider);
+    font-size: 12px; color: var(--cds-text-secondary);
+  }
+  .log-head button { all: unset; cursor: pointer; display: grid; place-items: center; width: 28px; height: 28px; color: var(--cds-text-secondary); }
+  .log-head button:hover { background: var(--cds-layer-hover-01); color: var(--cds-text-primary); }
+  .log-lines {
+    overflow: auto; padding: 12px 16px; white-space: pre-wrap;
+    font: 12px/18px "IBM Plex Mono", ui-monospace, monospace; color: var(--cds-text-secondary);
+  }
+  .log-lines .hit { color: var(--cds-text-error); font-weight: 600; }
   .preview-soon { background: var(--pdf-bg); display: grid; place-items: center; color: var(--cds-text-helper); font-size: 14px; }
 
   /* A grip on the splitter's line, only while the pointer is near (or dragging / keyboard focus) */

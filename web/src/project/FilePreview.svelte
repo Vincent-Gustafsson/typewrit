@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { InlineLoading, Link } from 'carbon-components-svelte';
+  import PdfView from './PdfView.svelte';
   import { apiBytes } from '../lib/api';
 
   export let projectId: string;
@@ -15,6 +16,7 @@
   $: type = types[ext] ?? 'application/octet-stream';
   $: name = path.split('/').pop();
 
+  let bytes: Uint8Array | undefined;
   let loaded = false;
   let url = '';
   let failed = false;
@@ -27,6 +29,7 @@
     if (!data) return void (failed = true);
     if (url) URL.revokeObjectURL(url);
     url = URL.createObjectURL(new Blob([data as BlobPart], { type }));
+    bytes = data;
     loaded = true;
   }
   onDestroy(() => url && URL.revokeObjectURL(url));
@@ -39,6 +42,8 @@
     <p class="meta">Couldn't load {name}.</p>
   {:else if !loaded}
     <div class="center"><InlineLoading description="Loading…" /></div>
+  {:else if ext === 'pdf'}
+    <PdfView data={bytes} />
   {:else if type.startsWith('image/')}
     <div class="center"><img src={url} alt={name} /></div>
   {:else}

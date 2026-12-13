@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigserial, check, customType, index, integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigserial, boolean, check, customType, index, integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });
 
@@ -68,4 +68,22 @@ export const presence = pgTable(
     disconnectedAt: timestamp("disconnected_at", { withTimezone: true }),
   },
   (t) => [index("presence_connected_idx").on(t.connectedAt)],
+);
+
+// Metrics: one row per server compile (LaTeX)
+export const compiles = pgTable(
+  "compiles",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }), // whose edit or Recompile started it
+    reason: text("reason", { enum: ["edit", "open", "recompile"] }).notNull(),
+    engine: text("engine").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    ok: boolean("ok").notNull(),
+    timedOut: boolean("timed_out").notNull(),
+    pages: integer("pages"),
+  },
+  (t) => [index("compiles_started_idx").on(t.startedAt)],
 );

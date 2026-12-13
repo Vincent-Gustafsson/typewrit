@@ -11,3 +11,7 @@ export function safePath(path: string) {
   const p = posix.normalize(path);
   return p && p !== "." && !p.startsWith("/") && !p.startsWith("..") && !p.startsWith(".typewrit") ? p : null;
 }
+// The last PDF that compiled; a failed compile leaves it, so the preview keeps it
+export const pdfPath = (id: string) => join(root, id, ".typewrit", "output.pdf");
+// Which files the last compile wrote, so files removed from the document go too
+export const manifestPath = (id: string) => join(root, id, ".typewrit", "files.json");

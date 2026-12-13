@@ -24,7 +24,7 @@ An Overleaf-style editor for short university reports, for me and possibly class
 - ✅ Projects: table with a type, API, the old home page (welcome animation, project table) with a type choice in New project (see "Projects" below). `/p/:id` is a placeholder.
 - **Now: the editor**, in stages, each approved on its own:
   1. ✅ Editor shell + files (see "Editor" below): the old project page 1:1 (file tree | Monaco | preview), the project's files as one Yjs document synced by Hocuspocus (as in typewrit-old; `yjs`, `y-monaco`, Hocuspocus approved), uploads. `presence` rows from Hocuspocus's connect/disconnect hooks.
-  2. LaTeX: server compile (TeX Live, latexmk), PDF preview, error log, Download PDF. **Every compile logged in `compiles`.**
+  2. ✅ LaTeX: server compile (TeX Live, latexmk), PDF preview, error log, Download PDF. **Every compile logged in `compiles`.**
   3. Typst: typst.ts in a Web Worker, SVG pages, PDF export, packages and fonts through our server.
   4. Markdown: the web-page preview (markdown-it + KaTeX), sync scroll.
   5. Sharing and collaboration: share dialog, live cursors, who's here. Download project (.zip) in 1 or 5.
@@ -57,8 +57,9 @@ server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/index.ts   # routes; runs the migrations at startup
   src/auth.ts    # token check, requireUser, TOS_VERSION
   src/projects.ts # /api/projects: list, get, create, rename / main file, delete, blobs (uploads)
-  src/collab.ts  # Hocuspocus (port 3001): auth, the Yjs document in `documents`, new-project templates, presence rows
-  src/files.ts   # PROJECTS_DIR paths (blobs), safePath
+  src/collab.ts  # Hocuspocus (port 3001): auth, the Yjs document in `documents`, new-project templates, presence rows, triggers LaTeX compiles
+  src/compile.ts # LaTeX: writes the files, runs latexmk, logs into `compiles`
+  src/files.ts   # PROJECTS_DIR paths (blobs, PDF), safePath
   src/db/        # Drizzle schema + generated SQL migrations
 web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for compose, default stage nginx with the static build
   src/App.svelte # theme, tiny router: /callback, /terms, /privacy, else login / sign-up / (header +) home
@@ -149,18 +150,25 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
 - `/p/:id` = typewrit-old's project page: file tree (Carbon `Splitter`, 232 px, folds to a 48 px rail; width and folded remembered) | editor | preview (split and side swap remembered). Header shows the project name.
 - **Files = one Yjs document per project** (`Y.Map` "files": path → `Y.Text`, or `{ blob, size }` for uploads), served by Hocuspocus at `/collab` (port 3001, same process as the API), stored in `documents` (bytea). Hocuspocus only lets in signed-up project members (token checked like the API). A new project gets its main file from a template per type.
 - Uploads: `POST /api/projects/:id/blobs` (20 MB max) stores the bytes in `PROJECTS_DIR/<id>/.typewrit/blobs/<sha256>`; the document refers to them. Text-like extensions (`.tex`, `.typ`, `.md`, `.bib`, `.csv`…) are imported as text instead.
-- File tree: new file / folder, upload (button or drop), rename, move by dragging, delete, "Set as main file" (files with the type's extension). Monaco: one model per file (undo and scroll per file), LaTeX highlighting for `.tex` and friends, Markdown for `.md`, plain text otherwise (Typst comes with stage 3). Gear menu: minimap, word wrap, text size. Ctrl+E: go to file. Ctrl+S does nothing (everything saves as you type).
+- File tree: new file / folder, upload (button or drop), rename, move by dragging, delete, "Set as main file" (files with the type's extension). Monaco: one model per file (undo and scroll per file), LaTeX highlighting for `.tex` and friends, Markdown for `.md`, plain text otherwise (Typst comes with stage 3). Gear menu: minimap, word wrap, text size. Ctrl+E: go to file. Everything saves as you type; Ctrl+S only recompiles (LaTeX).
 - `presence`: a row per connection (connected / disconnected); rows left open by a stopped server are closed at the next start.
 - **Toolbar and symbol palette for all three types** (typewrit-old's were LaTeX only; same design), chosen by the open file's kind (`lib/kits.ts`; `.tex` → LaTeX, `.typ` → Typst, `.md` → Markdown, other files get none):
   - Toolbar: undo/redo, text style (LaTeX: Section…Paragraph; Typst `=`…`====`; Markdown `#`…`####`), bold/italic (Ctrl+B / Ctrl+I: `\textbf{}` / `*…*` / `**…**`), math, symbols, link, cross-reference and citation (not in Markdown), figure, table, lists, find, and "…" with the rest of the templates (Typst: page break; Markdown: quote, code block, task list, horizontal line). Templates are Monaco snippets: Tab from box to box. They're also in the command palette (F1) as "Insert: …". LaTeX templates and symbols add their package to the preamble (`usePackage`).
   - Symbol palette (`lib/symbols.ts`, ~180 symbols, open/closed remembered): LaTeX commands for LaTeX and Markdown (KaTeX), Typst names for Typst, taken from Typst 0.15's own symbol list (codex 0.3.0; a character with no name is inserted as itself).
   - Typst highlighting: a small Monarch tokenizer (`lib/typst-language.ts`), the same colours as LaTeX.
-- Not yet (their stages): compiling and the preview, LaTeX completion and error markers (2), Typst compiling (3), Markdown preview (4), cursors, avatars, Share (5). PDF uploads show as a download until the PDF viewer exists.
+- **LaTeX compiling** (`server/src/compile.ts`), as in typewrit-old:
+  - The server image is `texlive/texlive:latest` (full TeX Live, ~9 GB) with Node 24 copied in, running as its user `texlive` (uid 1000). A smaller scheme is an option later if the size hurts.
+  - The server compiles when the document opens (if it has no build yet), 1 s after the last edit (by anyone; a change during a compile runs it again), and on Recompile / Ctrl+S. Files go to `PROJECTS_DIR/<id>/` (uploads copied from their blobs, deleted files removed via `.typewrit/files.json`), then `latexmk` with the project's engine, nonstop, halt on error, 20 s timeout (kills the process group). The PDF is kept as `.typewrit/output.pdf`, served by `GET /api/projects/:id/pdf`.
+  - Results go to everyone in the project as Hocuspocus stateless messages (`compiling`, `compiled` with ok, log, pages, time); the browser fetches the PDF and draws it with `pdfjs-dist` (`PdfView.svelte`).
+  - Preview toolbar: zoom, fit width, Download PDF, Print (Ctrl+P), Recompile. The first error shows as a notification with a jump to its line and the log (`lib/latex-log.ts`); errors are also Monaco markers. LaTeX completion (`lib/latex-completion.ts`: commands, environments, labels, citations from `.bib`, file names).
+  - Every compile is a row in `compiles`: project, user (null for "open"), reason (`open` / `edit` / `recompile`), engine, started, `duration_ms`, ok, timed out, pages.
+  - PDF uploads open in the same PDF viewer.
+- Not yet (their stages): Typst compiling (3), Markdown preview (4), cursors, avatars, Share (5).
 
 ## Metrics and analytics (decided, from typewrit-old's "Next version")
 
 - **Metrics in Postgres, not Prometheus.** The questions are per user and project (SQL), not time series.
-  - `compiles`: project, triggered by (user), started, `duration_ms`, ok, engine, pages, timed out. One insert per server compile (LaTeX). Percentiles with `percentile_cont`.
+  - `compiles`: project, triggered by (user), started, `duration_ms`, ok, engine, pages, timed out. One insert per server compile (LaTeX), with the reason (`open` / `edit` / `recompile`). Percentiles with `percentile_cont`.
     - Open: Typst compiles run in the browser, so the server never sees them. Suggestion: the browser reports them (duration, ok, pages) in batches, into the same table with a `where` column (`server` / `browser`). Decide in editor stage 3.
   - `presence`: user, project, connected, disconnected (Hocuspocus hooks). **No country.** Gives daily/weekly/monthly active users, session length, collaborators per project. "Online now" comes from Hocuspocus's open connections in memory.
   - **Countries without tracking people:** a user's country is never stored with their id beyond one period, or the rows become a per-person travel log. The country comes from Cloudflare's `CF-IPCountry` header (no IP stored, no geo database; empty locally; trustworthy only because the server is reachable through the tunnel alone).
