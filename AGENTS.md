@@ -42,7 +42,7 @@ Cheap now, annoying to fix later:
 - **State only in Postgres and one folder** (`PROJECTS_DIR`), which becomes one volume in Kubernetes. Nothing important lives anywhere else in a container.
 - **Migrations run when the server starts**, so deploying is just starting the new version.
 - **Keep `/healthz` and `/readyz`** working in the real server (liveness without the database, readiness with it).
-- **Auth like production:** a Keycloak in the local compose stands in for the friend's, with the same realm setup (providers `google`, `github`, `microsoft`; the app's own buttons with `kc_idp_hint`). Switching to his is then only a change of issuer.
+- **Auth like production:** a Keycloak in the local compose stands in for the friend's, with the same realm setup (providers `google`, `github`, `facebook`; the app's own buttons with `kc_idp_hint`). Switching to his is then only a change of issuer.
 - Write down every new env var, service or volume in `compose.yaml` here, so the chart can be written from it later without guessing.
 
 ## Layout
@@ -67,7 +67,7 @@ server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/db/        # Drizzle schema + generated SQL migrations
 web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for compose, default stage nginx with the static build
   src/App.svelte # theme, tiny router: /callback, /terms, /privacy, else login / sign-up / (header +) home
-  src/login/     # AuthLayout (the old login page's hero + panel), Login, Signup, SkewedApp + MiniEditor (the demo card), LogoGoogle/LogoMicrosoft (Carbon has no such icons)
+  src/login/     # AuthLayout (the old login page's hero + panel), Login, Signup, SkewedApp + MiniEditor (the demo card), LogoGoogle/LogoFacebook (Carbon has no such icons)
   src/home/      # Projects (the home page: welcome, search, table, New project), Welcome (the typed-name animation)
   src/project/   # the editor page, loaded lazily: Project (panes, Hocuspocus, who's here), Editor (Monaco + y-monaco), FileTree, FilePreview, QuickOpen (Ctrl+E),
                  # PdfView (LaTeX), TypstView, MarkdownView, ShareDialog (also opened from the home page)
@@ -90,8 +90,8 @@ Keycloak 26.8 (`start-dev`), database `keycloak` in the shared Postgres. Admin c
 - **Realm `typewrit`** (`keycloak/import/typewrit-realm.json`), headless, like production:
   - Client `typewrit-web`: public, PKCE S256, redirects and post-logout redirects `http://localhost:8173/*`.
   - No registration, no password reset, no login with email, duplicate emails allowed, `VERIFY_PROFILE` off (or users without a last name get a Keycloak form).
-  - Providers `google`, `github`, `microsoft` (credentials from `.env`, see `.env.example`; `unset` without them) and the fake `dev`. All use the flow **"first login silent"**: only `idp-create-user-if-unique`, so first login creates the user without asking anything and never links to an existing user.
-  - Usernames `<provider>.<id>` (username template mappers: `${ALIAS}.${CLAIM.sub}` for google and dev, `${ALIAS}.${CLAIM.id}` for github and microsoft, whose profiles have `id`, not `sub`; the real providers' templates are untested until their OAuth apps exist).
+  - Providers `google`, `github`, `facebook` (credentials from `.env`, see `.env.example`; `unset` without them) and the fake `dev`. All use the flow **"first login silent"**: only `idp-create-user-if-unique`, so first login creates the user without asking anything and never links to an existing user.
+  - Facebook's button is greyed out ("Coming soon") until its OAuth app exists; the realm already has the provider. Usernames `<provider>.<id>` (username template mappers: `${ALIAS}.${CLAIM.sub}` for google and dev, `${ALIAS}.${CLAIM.id}` for github and facebook, whose profiles have `id`, not `sub`; the real providers' templates are untested until their OAuth apps exist).
 - **Realm `dev-idp`** (dev only, never in production): the **fake provider** behind `dev`, so tests can log in without real Google/GitHub accounts. Users `dev`/`dev`, `ada`/`ada`, and `dev2`/`dev2`, which shares dev's email to check that the same email at two providers stays two users. Its login form is the only Keycloak page anyone sees, and only in dev.
   - The `dev` provider has `disableUserInfo`: the browser gets tokens via `localhost:8173` but Keycloak calls dev-idp as `keycloak:8080`, so the userinfo call fails the issuer check. The ID token carries everything.
 - Realm files are imported only when the realm doesn't exist. After editing one: delete the realm (admin console or `DELETE /admin/realms/<name>`) and `docker compose restart keycloak`. `${VAR:default}` placeholders in them are filled from Keycloak's environment.
@@ -229,7 +229,7 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
 - **A Helm chart in `deploy/`, not plain manifests.** No Bitnami charts.
 - **Images:** GitHub Actions builds them to GHCR and **commits the new tags to the chart itself** (not Argo CD Image Updater). Argo deploys from the repo.
 - **Postgres:** the friend runs the CloudNativePG operator; our chart only declares a `Cluster` (database `typewrit`) plus a role and a `Database` for Umami. The server reads CNPG's generated `<cluster>-app` Secret. Backups (to object storage) later.
-- **Keycloak:** hosted by the friend, not in our chart. Our realm `typewrit` there (ideally reachable as `auth.typewrit.app`); the chart only gets the issuer URL. **No Keycloakify:** the login page is the app's own; its "Continue with Google / GitHub / Microsoft" buttons send `kc_idp_hint=<provider>` so Keycloak goes straight to the provider and never shows its own pages. Realm side: providers named `google`, `github`, `microsoft`; first login asks nothing; no account linking; duplicate emails allowed. First login lands on the app's own `/welcome` (name, ToS).
+- **Keycloak:** hosted by the friend, not in our chart. Our realm `typewrit` there (ideally reachable as `auth.typewrit.app`); the chart only gets the issuer URL. **No Keycloakify:** the login page is the app's own; its "Continue with Google / GitHub / Microsoft" buttons send `kc_idp_hint=<provider>` so Keycloak goes straight to the provider and never shows its own pages. Realm side: providers named `google`, `github`, `facebook`; first login asks nothing; no account linking; duplicate emails allowed. First login lands on the app's own `/welcome` (name, ToS).
 - **Umami** for anonymous visit analytics, in the chart, using its own database in the same Postgres.
 - Secrets are never committed. Until we know the friend's secrets tool, the chart expects Secrets with fixed names, created once by hand (listed in the chart's README).
 - **The server:** exactly 1 replica with the `Recreate` strategy (collaboration and compile state live in memory, and the projects volume is ReadWriteOnce). Umami gets its own host, `umami.typewrit.app`; its database password must be URL-safe (it goes into a `postgresql://` URL), and its first login `admin` / `umami` must be changed right after the first deploy.

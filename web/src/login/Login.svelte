@@ -5,7 +5,7 @@
   import { loginWith, config } from '../lib/auth';
   import AuthLayout from './AuthLayout.svelte';
   import LogoGoogle from './LogoGoogle.svelte';
-  import LogoMicrosoft from './LogoMicrosoft.svelte';
+  import LogoFacebook from './LogoFacebook.svelte';
 
   export let theme: 'g10' | 'g100';
   export let onToggleTheme: () => void;
@@ -20,7 +20,7 @@
   <div class="providers">
     <Button kind="tertiary" icon={LogoGoogle} class="full" on:click={() => loginWith('google')}>Continue with Google</Button>
     <Button kind="tertiary" icon={LogoGithub} class="full" on:click={() => loginWith('github')}>Continue with GitHub</Button>
-    <Button kind="tertiary" icon={LogoMicrosoft} class="full" on:click={() => loginWith('microsoft')}>Continue with Microsoft</Button>
+    <Button kind="tertiary" icon={LogoFacebook} class="full" disabled title="Coming soon">Continue with Facebook</Button>
     {#if dev}
       <Button kind="ghost" icon={UserIcon} class="full" on:click={() => loginWith('dev')}>Continue as test user (dev only)</Button>
     {/if}
@@ -31,4 +31,5 @@
 
 <style>
   .providers { display: flex; flex-direction: column; gap: 8px; }
+  .providers :global(.bx--btn:disabled svg) { filter: grayscale(1); opacity: 0.5; }
 </style>

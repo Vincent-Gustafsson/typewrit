@@ -1,6 +1,6 @@
 import { UserManager, type User } from 'oidc-client-ts';
 
-export type Provider = 'google' | 'github' | 'microsoft' | 'dev';
+export type Provider = 'google' | 'github' | 'facebook' | 'dev';
 
 // From the server (env), so one build works with any Keycloak: same origin in dev, auth.typewrit.app in production
 export const config: { issuer: string; clientId: string; devLogin: boolean } = await (await fetch('/api/config')).json();

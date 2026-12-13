@@ -71,7 +71,7 @@
     },
     {
       "name": "username",
-      "identityProviderAlias": "microsoft",
+      "identityProviderAlias": "facebook",
       "identityProviderMapper": "oidc-username-idp-mapper",
       "config": { "syncMode": "IMPORT", "target": "LOCAL", "template": "${ALIAS}.${CLAIM.id}" }
     },
@@ -108,14 +108,14 @@
       }
     },
     {
-      "alias": "microsoft",
-      "providerId": "microsoft",
+      "alias": "facebook",
+      "providerId": "facebook",
       "enabled": true,
       "trustEmail": true,
       "firstBrokerLoginFlowAlias": "first login silent",
       "config": {
-        "clientId": "${MICROSOFT_CLIENT_ID:unset}",
-        "clientSecret": "${MICROSOFT_CLIENT_SECRET:unset}",
+        "clientId": "${FACEBOOK_CLIENT_ID:unset}",
+        "clientSecret": "${FACEBOOK_CLIENT_SECRET:unset}",
         "syncMode": "IMPORT"
       }
     },
