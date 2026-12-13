@@ -21,7 +21,10 @@ An Overleaf-style editor for short university reports, for me and possibly class
 - ✅ Repo skeleton: production Dockerfiles, `compose.yaml` for dev.
 - ✅ Local Keycloak (headless, OAuth only) with the fake provider for tests.
 - ✅ Login end to end: login page, `/welcome` sign-up, home placeholder, logout (see "Auth" below).
-- Next: projects (table, API, home page list).
+- ✅ Projects: table with a type, API, the old home page (welcome animation, project table) with a type choice in New project (see "Projects" below). `/p/:id` is a placeholder.
+- Next: the editor (files, Monaco, the preview for each type).
+
+**Roadmap, maybe later:** an "Export to PDF / Word" for Markdown through Pandoc on the server (or Typst with [cmarker](https://typst.app/universe/package/cmarker) + mitex, browser-side, needs Typst 0.15).
 
 **Now: local dev only.** The deployment (Helm chart, Argo CD, GitHub Actions) is postponed until there's something worth deploying; see "Deployment" below for what's decided. A first chart was written and thrown away on purpose. When it's picked up again:
 1. Helm chart in `deploy/`: web, server, Postgres (CNPG), Umami, ingress (Traefik).
@@ -47,10 +50,12 @@ keycloak/import/ # realms imported on Keycloak's first start: typewrit, dev-idp
 server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/index.ts   # routes; runs the migrations at startup
   src/auth.ts    # token check, requireUser, TOS_VERSION
+  src/projects.ts # /api/projects: list, get, create, rename, delete
   src/db/        # Drizzle schema + generated SQL migrations
 web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for compose, default stage nginx with the static build
   src/App.svelte # theme, tiny router: /callback, /terms, /privacy, else login / sign-up / (header +) home
   src/login/     # AuthLayout (the old login page's hero + panel), Login, Signup, SkewedApp + MiniEditor (the demo card), LogoGoogle/LogoMicrosoft (Carbon has no such icons)
+  src/home/      # Projects (the home page: welcome, search, table, New project), Welcome (the typed-name animation)
   src/Doc.svelte # placeholder Terms / Privacy
   src/lib/       # auth.ts (oidc-client-ts), api.ts (fetch with the token), latex-language.ts + monaco-theme.ts (from typewrit-old), latex-lite.ts (the demo's toy preview)
 ```
@@ -100,6 +105,34 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
 - **Login and sign-up** = the old Keycloakify login page (`keycloak-theme/src/login/pages/Auth.svelte`), ported 1:1 into `login/AuthLayout.svelte`: left hero on the page colour (brand 32 px, "Writing reports can be **fun.**" 56/64 px light, the pitch, the demo card with real Monaco and the fake PDF, rising in once Monaco has drawn), right panel on `--cds-layer-01` with the theme toggle (48 px, top right) and a 400 px column; below 1000 px only the panel. Differences, because login is OAuth only: no email/password form, no Log in | Register switch, no "or with email", no remember me / forgot password; instead h2 "Welcome", full-width tertiary provider buttons (+ the dev-only test user) and the Terms/Privacy links. The sign-up page (`/welcome`, new) uses the same layout: h2 "Nice to meet you", the 48 px name field on `--cds-field-02`, the ToS checkbox, the 56 px `.btn-main` "Start writing". No app header on these pages.
 - Brand (`web/src/app.css`, from typewrit-old, together with `--surface-shadow`, `--btn-*`, `--divider`, `--pdf-bg`, `--notice-shadow`, `.btn-main` and the header tweaks): `--brand-gradient` per theme (light `#0f62fe → #8a3ffc → #d02670`, dark `#78a9ff → #be95ff → #ff7eb6`), `.logo` (gradient square, italic Georgia ∂, 24 px; `.logo.big` 32 px), `.gradient-text` (the "fun" in the motto).
 - Verified in headless Chrome, light and dark: login as dev → sign-up page with "Dev" prefilled → accept → "Welcome, Dev" → reload stays logged in → logout back to the login page. dev2 (same email) gets a separate `users` row. With a script: not signed up → `/api/me` says so and other routes answer 403; an ID token as Bearer → 401.
+
+## Projects
+
+- **Three types**, fixed when the project is created: `latex` (`main.tex`), `typst` (`main.typ`), `markdown` (`main.md`). `engine` (`pdflatex` default, `xelatex`, `lualatex`) is set only for LaTeX and is `null` otherwise (enforced by a check constraint).
+- Tables: `projects` (`id` uuid, `name` 1–100, `type`, `engine`, `main_file`, `created_at`, `updated_at`) and `project_members` (`project_id`, `user_id`, `role` `owner` | `editor`; deleting a project or user cascades).
+- API (behind `requireUser`):
+  - `GET /api/projects`: mine, with the `owner` name and `members` count, newest first.
+  - `GET /api/projects/:id`.
+  - `POST` `{ name, type }`.
+  - `PATCH /:id` `{ name }`.
+  - `DELETE /:id`: owner only.
+  - Someone else's project answers 404.
+- The home page is typewrit-old's `Projects.svelte` and `Welcome.svelte`, 1:1. Deliberate differences:
+  - New project's name field has a LaTeX | Typst | Markdown switch next to it (Carbon `ContentSwitcher`, LaTeX preselected).
+  - No Share in the ⋮ menu until sharing exists.
+  - The intro curtain (`index.html`) only shows after coming back from login (`/callback`), because the login page is now ours.
+  - The animated welcome plays after login, after sign-up, and on the first home visit in a tab.
+- **Where each type compiles** (decided; built with the editor):
+  - **LaTeX:** on the server (TeX Live). The preview shows the PDF, as in typewrit-old.
+  - **Typst:** **only in the browser**, with [typst.ts](https://github.com/Myriad-Dreamin/typst.ts) in a Web Worker. The pages render as SVG in the same preview panel, and PDF export also happens in the browser.
+    - No server compile for now. Collaboration only syncs the text; each browser compiles its own copy.
+    - The `typst` CLI goes on the server only if a feature needs it later (thumbnails, PDF links that work without the editor).
+  - **Markdown:** the preview panel is a **rendered web page** (no pages, no zoom); the rest of the editor UI is the same. **No PDF and no "finished document":** the Markdown itself is the product. URL images work (the browser loads them; whether through our server for privacy is decided with the editor).
+  - One Typst version for everything (typst.ts 0.7.0 = Typst 0.14.2; 0.8.0 = Typst 0.15, a release candidate as of Dec 2026).
+- **Downloads**, two separate, clearly labelled actions:
+  - **"Download PDF"**: in the preview toolbar, for LaTeX and Typst only.
+  - **"Download project (.zip)"**: in the project menu and the home page's ⋮ menu, for all three types (sources and uploaded images; URL images stay URLs).
+  - Typst packages and fonts come from our server (proxied or self-hosted), never straight from third parties (GDPR).
 
 ## Server basics
 
