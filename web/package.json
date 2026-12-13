@@ -1,0 +1,16 @@
+{
+  "name": "typewrit-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tsconfig/svelte": "^5.0.9",
+    "svelte": "^5.60.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}
