@@ -12,9 +12,11 @@
   import { editorSettings, type EditorSettings } from '../lib/editor-settings';
   import { kits, languageOf, toSnippet, usePackage, type Snippet } from '../lib/kits';
   import type { Sym } from '../lib/symbols';
+  import { registerLatexCompletion, setCompletionFiles } from '../lib/latex-completion';
+  import type { LatexError } from '../lib/latex-log';
 
-  let { files, text, path, mainFile, awareness, theme }: {
-    files: Y.Map<unknown>; text: Y.Text; path: string; mainFile: string; awareness?: Awareness; theme: string;
+  let { files, text, path, mainFile, awareness, theme, errors = [] }: {
+    files: Y.Map<unknown>; text: Y.Text; path: string; mainFile: string; awareness?: Awareness; theme: string; errors?: LatexError[];
   } = $props();
 
   const kitOf = (p: string) => {
@@ -25,12 +27,24 @@
   self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
   registerLatex();
   registerTypst();
+  registerLatexCompletion();
 
   let el: HTMLDivElement;
   let editor = $state.raw<monaco.editor.IStandaloneCodeEditor>();
 
   export function focus() {
     editor?.focus();
+  }
+
+  // Clamp, since the text may have got shorter since the compile started
+  const lineOf = (line: number | null | undefined) => Math.min(line ?? Infinity, editor!.getModel()!.getLineCount());
+
+  export function jump(line: number | null | undefined) {
+    if (!editor || line === undefined) return;
+    const l = lineOf(line);
+    editor.revealLineInCenter(l);
+    editor.setPosition({ lineNumber: l, column: 1 });
+    editor.focus();
   }
 
   // A template at the cursor (replacing a selection), with its boxes to Tab through
@@ -176,8 +190,12 @@
       renderLineHighlight: 'all',
       bracketPairColorization: { enabled: false },
       stickyScroll: { enabled: false },
+      // LaTeX completion (lib/latex-completion.ts); math is tokenized as "string", so allow it there too
+      quickSuggestions: { other: true, strings: true, comments: false },
       wordBasedSuggestions: 'off',
+      suggest: { showWords: false },
     });
+    setCompletionFiles(files);
     show(ed, text, path);
     editor = ed;
     // The Insert templates in the command palette too (F1), for the open file's kind
@@ -195,6 +213,7 @@
     files.observe(forgetGone);
     document.fonts.load("13.5px 'IBM Plex Mono'").then(() => monaco.editor.remeasureFonts());
     return () => {
+      setCompletionFiles(undefined);
       files.unobserve(forgetGone);
       for (const o of open.values()) {
         o.binding.destroy();
@@ -206,6 +225,20 @@
 
   $effect(() => {
     if (editor) show(editor, text, path);
+  });
+
+  $effect(() => {
+    if (!editor) return;
+    void text; // after switching files
+    const model = editor.getModel()!;
+    monaco.editor.setModelMarkers(model, 'latex', errors.filter((e) => e.line !== undefined).map((e) => ({
+      severity: monaco.MarkerSeverity.Error,
+      message: e.msg,
+      startLineNumber: lineOf(e.line),
+      endLineNumber: lineOf(e.line),
+      startColumn: 1,
+      endColumn: model.getLineMaxColumn(lineOf(e.line)),
+    })));
   });
 
   $effect(() => { editor?.updateOptions(settingsOptions($editorSettings)); });

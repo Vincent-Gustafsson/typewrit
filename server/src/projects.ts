@@ -8,7 +8,7 @@ import type { Identity, User } from "./auth.ts";
 import { tellProject } from "./collab.ts";
 import { db } from "./db/index.ts";
 import { PROJECT_TYPES, projectMembers, projects, type ProjectType } from "./db/schema.ts";
-import { blobPath, projectDir, safePath } from "./files.ts";
+import { blobPath, pdfPath, projectDir, safePath } from "./files.ts";
 
 export const projectsApi = new Hono<{ Variables: { identity: Identity; user: User } }>();
 
@@ -127,6 +127,14 @@ projectsApi.post(
     return c.json({ blob, size: data.length }, 201);
   },
 );
+
+projectsApi.get("/:id/pdf", async (c) => {
+  const id = c.req.param("id");
+  if (!(await roleIn(id, c.get("user").id))) return c.json({ error: "not found" }, 404);
+  const pdf = await readFile(pdfPath(id)).catch(() => null);
+  if (!pdf) return c.json({ error: "not compiled yet" }, 404);
+  return c.body(pdf, 200, { "Content-Type": "application/pdf", "Cache-Control": "no-store" });
+});
 
 projectsApi.get("/:id/blobs/:blob", async (c) => {
   const { id, blob } = c.req.param();

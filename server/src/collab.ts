@@ -6,9 +6,10 @@ import { findUser, verifyToken, type User } from "./auth.ts";
 import { db } from "./db/index.ts";
 import { documents, presence, projects, type ProjectType } from "./db/schema.ts";
 import { roleIn } from "./projects.ts";
+import { compileNow, isCompiling, lastBuild, scheduleCompile, type CompileMessage } from "./compile.ts";
 
 const templates: Record<ProjectType, string> = {
-  latex: String.raw`\documentclass{article}
+  latex: String.raw`\documentclass[a4paper]{article}
 \usepackage[T1]{fontenc}
 
 \title{My report}
@@ -42,6 +43,7 @@ Writing reports can be fun. Start typing, and the preview follows.
 };
 
 type Context = { user: User; presenceId?: number };
+const latexDocs = new Set<string>(); // the open documents that compile on the server
 
 export const collab = new Server<Context>({
   port: 3001,
@@ -72,20 +74,45 @@ export const collab = new Server<Context>({
 
   async afterLoadDocument({ document, documentName }) {
     const files = document.getMap<Y.Text>("files");
-    if (files.size) return;
     const [p] = await db.select().from(projects).where(eq(projects.id, documentName));
-    if (p && !files.size) document.transact(() => files.set(p.mainFile, new Y.Text(templates[p.type])));
+    if (!p) return;
+    if (!files.size) document.transact(() => files.set(p.mainFile, new Y.Text(templates[p.type])));
+    if (p.type !== "latex") return;
+    latexDocs.add(documentName);
+    if (!lastBuild(documentName)) compileNow(documentName, document, notifyAll(document), "open");
   },
 
-  async connected({ context, documentName }) {
+  async afterUnloadDocument({ documentName }) {
+    latexDocs.delete(documentName);
+  },
+
+  async connected({ context, documentName, connection }) {
     const [row] = await db.insert(presence).values({ userId: context.user.id, projectId: documentName }).returning({ id: presence.id });
     context.presenceId = row.id;
+    const send = (msg: CompileMessage) => connection.sendStateless(JSON.stringify(msg));
+    const last = lastBuild(documentName);
+    if (last) send({ type: "compiled", ...last });
+    if (isCompiling(documentName)) send({ type: "compiling" });
+  },
+
+  async onChange({ document, documentName, context }) {
+    if (latexDocs.has(documentName)) scheduleCompile(documentName, document, notifyAll(document), (context as Context | undefined)?.user?.id);
+  },
+
+  // The Recompile button
+  async onStateless({ payload, document, documentName, connection }) {
+    const msg = (() => { try { return JSON.parse(payload); } catch { return null; } })();
+    if (msg?.type === "compile" && latexDocs.has(documentName))
+      compileNow(documentName, document, notifyAll(document), "recompile", (connection.context as Context).user.id);
   },
 
   async onDisconnect({ context }) {
     if (context.presenceId) await db.update(presence).set({ disconnectedAt: sql`now()` }).where(eq(presence.id, context.presenceId));
   },
 });
+
+const notifyAll = (document: { broadcastStateless(msg: string): void }) => (msg: CompileMessage) =>
+  document.broadcastStateless(JSON.stringify(msg));
 
 // Connections that were open when the server last stopped
 export const closeStalePresence = () => db.update(presence).set({ disconnectedAt: sql`now()` }).where(isNull(presence.disconnectedAt));

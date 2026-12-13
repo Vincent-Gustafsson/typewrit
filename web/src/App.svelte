@@ -85,9 +85,9 @@
     {#if doc}
       <Doc title={doc} />
     {:else if state === 'loading'}
-      <div class="page"><InlineLoading description="Logging you in…" /></div>
+      <div class="narrow-page"><InlineLoading description="Logging you in…" /></div>
     {:else if state === 'error'}
-      <div class="page"><InlineNotification kind="error" lowContrast hideCloseButton title="Something went wrong" subtitle={error} /></div>
+      <div class="narrow-page"><InlineNotification kind="error" lowContrast hideCloseButton title="Something went wrong" subtitle={error} /></div>
     {:else if me?.signedUp && projectId}
       {#await loadProject() then ProjectPage}
         <ProjectPage id={projectId} {theme} user={me.user} onproject={(p) => (project = p)} />
