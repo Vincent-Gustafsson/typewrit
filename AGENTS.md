@@ -25,7 +25,7 @@ An Overleaf-style editor for short university reports, for me and possibly class
 - **Now: the editor**, in stages, each approved on its own:
   1. ✅ Editor shell + files (see "Editor" below): the old project page 1:1 (file tree | Monaco | preview), the project's files as one Yjs document synced by Hocuspocus (as in typewrit-old; `yjs`, `y-monaco`, Hocuspocus approved), uploads. `presence` rows from Hocuspocus's connect/disconnect hooks.
   2. ✅ LaTeX: server compile (TeX Live, latexmk), PDF preview, error log, Download PDF. **Every compile logged in `compiles`.**
-  3. Typst: typst.ts in a Web Worker, SVG pages, PDF export, packages and fonts through our server.
+  3. ✅ Typst: typst.ts in a Web Worker, SVG pages, PDF export, packages and fonts through our server.
   4. Markdown: the web-page preview (markdown-it + KaTeX), sync scroll.
   5. Sharing and collaboration: share dialog, live cursors, who's here. Download project (.zip) in 1 or 5.
 - After the editor: the rest of "Metrics and analytics" below (countries, rollups, retention), the admin site, Umami, GDPR pages and actions.
@@ -59,7 +59,8 @@ server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/projects.ts # /api/projects: list, get, create, rename / main file, delete, blobs (uploads)
   src/collab.ts  # Hocuspocus (port 3001): auth, the Yjs document in `documents`, new-project templates, presence rows, triggers LaTeX compiles
   src/compile.ts # LaTeX: writes the files, runs latexmk, logs into `compiles`
-  src/files.ts   # PROJECTS_DIR paths (blobs, PDF), safePath
+  src/typst.ts   # /api/typst: Typst packages and fonts, fetched once and cached in PROJECTS_DIR/.cache
+  src/files.ts   # PROJECTS_DIR paths (blobs, PDF, cache), safePath
   src/db/        # Drizzle schema + generated SQL migrations
 web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for compose, default stage nginx with the static build
   src/App.svelte # theme, tiny router: /callback, /terms, /privacy, else login / sign-up / (header +) home
@@ -72,7 +73,7 @@ web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for co
 
 ## Dev
 
-`docker compose up --watch`, then http://localhost:8173 (Vite proxies `/api` to the server's port 3000, `/collab` (WebSocket) to its port 3001, `/realms` and `/resources` to Keycloak). Port 8173 because Windows reserves 5141–5240. Credentials in `compose.yaml` are dev-only. Volumes: `typewrit_postgres` (app and Keycloak databases), `typewrit_projects` (the server's `PROJECTS_DIR`, `/data/projects`: uploads).
+`docker compose up --watch`, then http://localhost:8173 (Vite proxies `/api` to the server's port 3000, `/collab` (WebSocket) to its port 3001, `/realms` and `/resources` to Keycloak). Port 8173 because Windows reserves 5141–5240. Credentials in `compose.yaml` are dev-only. Volumes: `typewrit_postgres` (app and Keycloak databases), `typewrit_projects` (the server's `PROJECTS_DIR`, `/data/projects`: uploads, LaTeX builds, `.cache` for Typst packages and fonts).
 
 - **The user runs `docker compose up --watch`** in their own terminal. The agent works with the running stack (logs, exec, requests) and only restarts or rebuilds a single service when a change needs it, saying so. If the stack isn't running, ask the user to start it.
 - A plain `docker compose up -d` doesn't rebuild: after changing `vite.config.ts`, `package.json` or a Dockerfile, use `--build` (or `--watch`, which rebuilds on those files).
@@ -150,7 +151,7 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
 - `/p/:id` = typewrit-old's project page: file tree (Carbon `Splitter`, 232 px, folds to a 48 px rail; width and folded remembered) | editor | preview (split and side swap remembered). Header shows the project name.
 - **Files = one Yjs document per project** (`Y.Map` "files": path → `Y.Text`, or `{ blob, size }` for uploads), served by Hocuspocus at `/collab` (port 3001, same process as the API), stored in `documents` (bytea). Hocuspocus only lets in signed-up project members (token checked like the API). A new project gets its main file from a template per type.
 - Uploads: `POST /api/projects/:id/blobs` (20 MB max) stores the bytes in `PROJECTS_DIR/<id>/.typewrit/blobs/<sha256>`; the document refers to them. Text-like extensions (`.tex`, `.typ`, `.md`, `.bib`, `.csv`…) are imported as text instead.
-- File tree: new file / folder, upload (button or drop), rename, move by dragging, delete, "Set as main file" (files with the type's extension). Monaco: one model per file (undo and scroll per file), LaTeX highlighting for `.tex` and friends, Markdown for `.md`, plain text otherwise (Typst comes with stage 3). Gear menu: minimap, word wrap, text size. Ctrl+E: go to file. Everything saves as you type; Ctrl+S only recompiles (LaTeX).
+- File tree: new file / folder, upload (button or drop), rename, move by dragging, delete, "Set as main file" (files with the type's extension). Monaco: one model per file (undo and scroll per file), LaTeX highlighting for `.tex` and friends, Markdown for `.md`, Typst for `.typ`, plain text otherwise. Gear menu: minimap, word wrap, text size. Ctrl+E: go to file. Everything saves as you type; Ctrl+S only recompiles.
 - `presence`: a row per connection (connected / disconnected); rows left open by a stopped server are closed at the next start.
 - **Toolbar and symbol palette for all three types** (typewrit-old's were LaTeX only; same design), chosen by the open file's kind (`lib/kits.ts`; `.tex` → LaTeX, `.typ` → Typst, `.md` → Markdown, other files get none):
   - Toolbar: undo/redo, text style (LaTeX: Section…Paragraph; Typst `=`…`====`; Markdown `#`…`####`), bold/italic (Ctrl+B / Ctrl+I: `\textbf{}` / `*…*` / `**…**`), math, symbols, link, cross-reference and citation (not in Markdown), figure, table, lists, find, and "…" with the rest of the templates (Typst: page break; Markdown: quote, code block, task list, horizontal line). Templates are Monaco snippets: Tab from box to box. They're also in the command palette (F1) as "Insert: …". LaTeX templates and symbols add their package to the preamble (`usePackage`).
@@ -163,13 +164,21 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
   - Preview toolbar: zoom, fit width, Download PDF, Print (Ctrl+P), Recompile. The first error shows as a notification with a jump to its line and the log (`lib/latex-log.ts`); errors are also Monaco markers. LaTeX completion (`lib/latex-completion.ts`: commands, environments, labels, citations from `.bib`, file names).
   - Every compile is a row in `compiles`: project, user (null for "open"), reason (`open` / `edit` / `recompile`), engine, started, `duration_ms`, ok, timed out, pages.
   - PDF uploads open in the same PDF viewer.
-- Not yet (their stages): Typst compiling (3), Markdown preview (4), cursors, avatars, Share (5).
+- **Typst compiling**, in the browser only:
+  - typst.ts 0.8.0-rc4 in a Web Worker (`lib/typst.worker.ts`; `lib/typst.ts` is the page's side): compiler and renderer WASM (~30 MB + 1.3 MB, cached by the browser after the first Typst project), one compile at a time.
+  - Each browser compiles 300 ms after any change to the project's files (its own or a collaborator's), and on Recompile / Ctrl+S. Uploads are fetched once per blob and handed to the compiler as files.
+  - The result is typst.ts's SVG, split into one box per page (`TypstView.svelte`; glyphs and clip paths stay in one hidden SVG the pages refer to), with the PDF viewer's zoom, fit width and gaps. Zoom is CSS only.
+  - Errors: the same notification, Log and Monaco markers as LaTeX, with Typst's exact ranges. A failed compile keeps the last good pages. typst.ts says "access denied" for missing files; the worker turns that into "file not found: <name>".
+  - Download PDF and Print export the PDF only when clicked.
+  - Packages (`@preview/…`) and Typst 0.15's default fonts (typst-assets v0.15.0: Libertinus Serif, New Computer Modern, NewCM Math, DejaVu Sans Mono) come from `GET /api/typst/packages/preview/<name>-<version>.tar.gz` and `GET /api/typst/fonts/<file>`. The server fetches each from packages.typst.org / jsDelivr once and keeps it in `PROJECTS_DIR/.cache` (only a cache: safe to delete). The browser never contacts them. No CJK or emoji fonts yet.
+  - Not logged in `compiles` (the server never sees these compiles; see "Metrics").
+- Not yet (their stages): Markdown preview (4), cursors, avatars, Share (5).
 
 ## Metrics and analytics (decided, from typewrit-old's "Next version")
 
 - **Metrics in Postgres, not Prometheus.** The questions are per user and project (SQL), not time series.
   - `compiles`: project, triggered by (user), started, `duration_ms`, ok, engine, pages, timed out. One insert per server compile (LaTeX), with the reason (`open` / `edit` / `recompile`). Percentiles with `percentile_cont`.
-    - Open: Typst compiles run in the browser, so the server never sees them. Suggestion: the browser reports them (duration, ok, pages) in batches, into the same table with a `where` column (`server` / `browser`). Decide in editor stage 3.
+    - Open: Typst compiles run in the browser, so the server never sees them. Suggestion: the browser reports them (duration, ok, pages) in batches, into the same table with a `where` column (`server` / `browser`). Decided to wait: **bring this up again when building the admin dashboard** (then: one row per Recompile / PDF export plus a summary per editing session, with a `where` column).
   - `presence`: user, project, connected, disconnected (Hocuspocus hooks). **No country.** Gives daily/weekly/monthly active users, session length, collaborators per project. "Online now" comes from Hocuspocus's open connections in memory.
   - **Countries without tracking people:** a user's country is never stored with their id beyond one period, or the rows become a per-person travel log. The country comes from Cloudflare's `CF-IPCountry` header (no IP stored, no geo database; empty locally; trustworthy only because the server is reachable through the tunnel alone).
     - `country_seen`: period (day / week / month), country, hash(user id + that period's salt). Counts distinct active users per country per period. The salt is deleted when the period ends, so the table is anonymous from then on (kept forever).

@@ -15,3 +15,5 @@ export function safePath(path: string) {
 export const pdfPath = (id: string) => join(root, id, ".typewrit", "output.pdf");
 // Which files the last compile wrote, so files removed from the document go too
 export const manifestPath = (id: string) => join(root, id, ".typewrit", "files.json");
+// Downloaded things that can be fetched again (Typst packages and fonts)
+export const cachePath = (file: string) => join(root, ".cache", file);

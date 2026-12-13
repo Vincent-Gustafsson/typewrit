@@ -235,9 +235,9 @@
       severity: monaco.MarkerSeverity.Error,
       message: e.msg,
       startLineNumber: lineOf(e.line),
-      endLineNumber: lineOf(e.line),
-      startColumn: 1,
-      endColumn: model.getLineMaxColumn(lineOf(e.line)),
+      endLineNumber: lineOf(e.endLine ?? e.line),
+      startColumn: e.col ?? 1,
+      endColumn: e.endCol ?? model.getLineMaxColumn(lineOf(e.line)),
     })));
   });
 
