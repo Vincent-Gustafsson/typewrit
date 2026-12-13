@@ -2,9 +2,12 @@ import { UserManager, type User } from 'oidc-client-ts';
 
 export type Provider = 'google' | 'github' | 'microsoft' | 'dev';
 
+// From the server (env), so one build works with any Keycloak: same origin in dev, auth.typewrit.app in production
+export const config: { issuer: string; clientId: string; devLogin: boolean } = await (await fetch('/api/config')).json();
+
 export const auth = new UserManager({
-  authority: `${location.origin}/realms/typewrit`,
-  client_id: 'typewrit-web',
+  authority: config.issuer,
+  client_id: config.clientId,
   redirect_uri: `${location.origin}/callback`,
   post_logout_redirect_uri: `${location.origin}/`,
   scope: 'openid profile email',

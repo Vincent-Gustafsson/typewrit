@@ -2,7 +2,7 @@
   import { Button } from 'carbon-components-svelte';
   import LogoGithub from 'carbon-icons-svelte/lib/LogoGithub.svelte';
   import UserIcon from 'carbon-icons-svelte/lib/User.svelte';
-  import { loginWith } from '../lib/auth';
+  import { loginWith, config } from '../lib/auth';
   import AuthLayout from './AuthLayout.svelte';
   import LogoGoogle from './LogoGoogle.svelte';
   import LogoMicrosoft from './LogoMicrosoft.svelte';
@@ -10,7 +10,7 @@
   export let theme: 'g10' | 'g100';
   export let onToggleTheme: () => void;
 
-  const dev = import.meta.env.DEV;
+  const dev = config.devLogin; // the fake provider: local dev and the trial cluster only
 </script>
 
 <AuthLayout {theme} {onToggleTheme}>

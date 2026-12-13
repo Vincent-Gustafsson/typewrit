@@ -15,6 +15,15 @@ const app = new Hono();
 
 app.get("/healthz", (c) => c.text("ok"));
 
+// What the browser needs before login: where Keycloak is (its public issuer), and whether the fake test login is on
+app.get("/api/config", (c) =>
+  c.json({
+    issuer: (process.env.OIDC_ISSUER ?? "").split(",")[0].trim(),
+    clientId: process.env.OIDC_CLIENT_ID,
+    devLogin: process.env.DEV_LOGIN === "true",
+  }),
+);
+
 app.get("/readyz", async (c) => {
   try {
     await sql`select 1`;
