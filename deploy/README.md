@@ -36,8 +36,8 @@ The realm already exists on his cluster; **do not create or replace it**, and do
 
 - Realm settings: registration off, password reset off, remember me off, login with email off, duplicate emails **allowed**, `VERIFY_PROFILE` required action disabled (otherwise users without a last name get a Keycloak form).
 - Authentication flow `first login silent`: one execution, `idp-create-user-if-unique`, REQUIRED. Every identity provider uses it as its first broker login flow (first login creates the user and asks nothing; never links to an existing user).
-- Identity providers `google`, `github`, `microsoft` (aliases exactly these; the app sends `kc_idp_hint=<alias>`). Their client ids and secrets are placeholders in the file (`${GOOGLE_CLIENT_ID:unset}`…) and are only filled from Keycloak's environment: set the real values in the admin console. Each provider's OAuth app gets the callback `https://auth.typewrit.app/realms/typewrit/broker/<alias>/endpoint`.
-- Username mappers (`oidc-username-idp-mapper`, IMPORT): `${ALIAS}.${CLAIM.sub}` for google, `${ALIAS}.${CLAIM.id}` for github and microsoft (untested against the real providers).
+- Identity providers `google`, `github`, `facebook` (aliases exactly these; the app sends `kc_idp_hint=<alias>`). Their client ids and secrets are placeholders in the file (`${GOOGLE_CLIENT_ID:unset}`…) and are only filled from Keycloak's environment: set the real values in the admin console. Each provider's OAuth app gets the callback `https://auth.typewrit.app/realms/typewrit/broker/<alias>/endpoint`.
+- Username mappers (`oidc-username-idp-mapper`, IMPORT): `${ALIAS}.${CLAIM.sub}` for google, `${ALIAS}.${CLAIM.id}` for github and facebook (untested against the real providers).
 - Client `typewrit-web`: public, PKCE S256, redirect URIs and post-logout redirect URIs `https://typewrit.app/*`, web origins `+`.
 - Keycloak must see the public host and scheme (`KC_HOSTNAME=https://auth.typewrit.app`, or Traefik trusting the tunnel's `X-Forwarded-*` headers).
 
