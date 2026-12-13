@@ -3,7 +3,8 @@
 // Some still use the old "! message" form with the line on a later "l.<n>" line
 // (e.g. a missing .sty), and errors at end of file have no line at all (line: null).
 // line undefined: not about the source at all (a timeout, a missing main file, …).
-export type LatexError = { line?: number | null; msg: string; file?: string };
+// Also Typst's diagnostics, which have exact ranges
+export type LatexError = { line?: number | null; msg: string; file?: string; col?: number; endLine?: number; endCol?: number };
 
 export function parseLog(log: string): LatexError[] {
   const found: (LatexError & { stop?: boolean })[] = [];

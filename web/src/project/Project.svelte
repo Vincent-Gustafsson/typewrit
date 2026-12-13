@@ -14,6 +14,8 @@
   import ZoomOut from 'carbon-icons-svelte/lib/ZoomOut.svelte';
   import FitToWidth from 'carbon-icons-svelte/lib/FitToWidth.svelte';
   import PdfView from './PdfView.svelte';
+  import TypstView from './TypstView.svelte';
+  import { Typst, formatDiagnostic, type TypstFiles } from '../lib/typst';
   import { parseLog, type LatexError } from '../lib/latex-log';
   import { HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
   import * as Y from 'yjs';
@@ -132,7 +134,7 @@
   let logOpen = false;
   let logBox: HTMLDivElement;
   $: if (!errors.length) logOpen = false;
-  const isErrorLine = (l: string) => /^(\.\/.+?:\d+: |! )/.test(l);
+  const isErrorLine = (l: string) => /^(\.\/.+?:\d+: |! )|: error: /.test(l);
   async function toggleLog() {
     logOpen = !logOpen;
     if (!logOpen) return;
@@ -140,7 +142,68 @@
     logBox?.querySelector('.hit')?.scrollIntoView({ block: 'center' });
   }
 
-  let viewer: PdfView;
+  // --- Typst compiles in this browser (a Web Worker), a moment after the last change ---
+  let engine: Typst | undefined;
+  let svg: string | undefined;
+  let typstBusy = false;
+  let typstAgain = false;
+  let typstTimer: ReturnType<typeof setTimeout> | undefined;
+  $: if (typst && files && !engine) {
+    engine = new Typst(id);
+    files.observeDeep(() => {
+      clearTimeout(typstTimer);
+      typstTimer = setTimeout(typstCompile, 300);
+    });
+    typstCompile();
+  }
+  onDestroy(() => { clearTimeout(typstTimer); engine?.destroy(); });
+
+  function typstFiles(): TypstFiles {
+    const texts: Record<string, string> = {};
+    const blobs: Record<string, string> = {};
+    for (const [path, e] of files!.entries()) {
+      if (e instanceof Y.Text) texts[path] = e.toString();
+      else blobs[path] = (e as { blob: string }).blob;
+    }
+    return { main: project!.mainFile, texts, blobs };
+  }
+  async function typstCompile() {
+    if (!engine || !files || !project) return;
+    if (typstBusy) return void (typstAgain = true);
+    typstBusy = true;
+    const r = await engine.compile(typstFiles());
+    typstBusy = false;
+    shown++;
+    took = r.ms / 1000;
+    if (r.failure) {
+      errors = [{ msg: 'Typst could not start', file: '' }];
+      log = r.failure;
+    } else {
+      errors = r.diagnostics.filter((d) => d.error).map((d) => ({ msg: d.msg, file: d.file ?? d.where, line: d.line, col: d.col, endLine: d.endLine, endCol: d.endCol }));
+      log = r.diagnostics.map(formatDiagnostic).join('\n');
+      if (r.svg) svg = r.svg;
+    }
+    if (typstAgain) {
+      typstAgain = false;
+      typstCompile();
+    }
+  }
+  // Download and Print make the PDF only when asked
+  let exporting = false;
+  async function typstPdf(then: 'download' | 'print') {
+    if (!engine || !files || !project || exporting) return;
+    exporting = true;
+    const r = await engine.compile(typstFiles(), true).finally(() => (exporting = false));
+    if (!r.pdf) return;
+    showPdf(r.pdf);
+    if (then === 'print') return printPdf();
+    const a = document.createElement('a');
+    a.href = pdfUrl;
+    a.download = pdfName(project);
+    a.click();
+  }
+
+  let viewer: { zoomBy(f: number): void; actualSize(): void; fitWidth(): void };
   let zoom = 1;
   let fit = true;
   let pages = 0;
@@ -189,6 +252,7 @@
   async function setMain(path: string) {
     project = await api<Project>(`/projects/${id}`, json('PATCH', { mainFile: path }));
     if (project.type === 'latex') recompile();
+    if (project.type === 'typst') typstCompile();
   }
 
   let editor: Editor;
@@ -248,13 +312,17 @@
     if (k === 's') {
       e.preventDefault(); // everything is saved as you type, so Ctrl+S recompiles
       if (latex && files && !compiling) recompile();
+      if (typst) typstCompile();
     }
-    if (k === 'p' && latex) {
+    if (k === 'p' && (latex || typst)) {
       e.preventDefault();
-      printPdf();
+      if (latex) printPdf();
+      else typstPdf('print');
     }
   }
   $: latex = project?.type === 'latex';
+  $: typst = project?.type === 'typst';
+  $: hasPages = latex ? !!pdfData : !!svg;
 
   $: previewLabel = project?.type === 'markdown' ? 'Preview' : 'PDF';
 </script>
@@ -311,11 +379,11 @@
 
 {#snippet previewPane()}
   <section class="pane preview-pane">
-    {#if latex}
+    {#if latex || typst}
       <div class="pane-bar">
         <span class="label">PDF</span>
         <div class="tools">
-          {#if pdfData}
+          {#if hasPages}
             <Button kind="ghost" size="field" iconOnly icon={ZoomOut} iconDescription="Zoom out" tooltipPosition="bottom" on:click={() => viewer.zoomBy(1 / 1.2)} />
             <button class="pct" title="Actual size" on:click={() => viewer.actualSize()}>{Math.round(zoom * 100)}%</button>
             <Button kind="ghost" size="field" iconOnly icon={ZoomIn} iconDescription="Zoom in" tooltipPosition="bottom" on:click={() => viewer.zoomBy(1.2)} />
@@ -324,16 +392,22 @@
             <span class="sep"></span>
           {/if}
           <Button kind="ghost" size="field" iconOnly icon={Download} iconDescription="Download PDF" tooltipPosition="bottom"
-            href={pdfUrl || undefined} download={project ? pdfName(project) : 'report.pdf'} disabled={!pdfUrl} />
+            href={latex ? pdfUrl || undefined : undefined} download={project ? pdfName(project) : 'report.pdf'}
+            disabled={latex ? !pdfUrl : !svg || exporting} on:click={() => typst && typstPdf('download')} />
           <Button kind="ghost" size="field" iconOnly icon={Printer} iconDescription="Print PDF (Ctrl+P)" tooltipPosition="bottom"
-            on:click={printPdf} disabled={!pdfUrl} />
+            on:click={() => (latex ? printPdf() : typstPdf('print'))} disabled={latex ? !pdfUrl : !svg || exporting} />
         </div>
-        <Button class="btn-main recompile {compiling ? 'busy' : ''}" icon={Renew} on:click={recompile} disabled={!files || compiling}>
+        <Button class="btn-main recompile {compiling ? 'busy' : ''}" icon={Renew} on:click={() => (latex ? recompile() : typstCompile())} disabled={!files || compiling}>
           {compiling ? 'Compiling…' : 'Recompile'}
         </Button>
       </div>
       <div class="body">
-        <PdfView bind:this={viewer} data={pdfData} bind:zoom bind:fit bind:pages />
+        {#if latex}
+          <PdfView bind:this={viewer} data={pdfData} bind:zoom bind:fit bind:pages />
+        {:else}
+          <TypstView bind:this={viewer} {svg} bind:zoom bind:fit bind:pages />
+          {#if !svg && !errors.length}<div class="starting"><InlineLoading description="Starting Typst…" /></div>{/if}
+        {/if}
         <div class="status">
           {#if errors.length && !errorClosed}
             {#key shown}
@@ -345,7 +419,7 @@
                 <button class="bx--link log-link" on:click={toggleLog} aria-expanded={logOpen}>Log</button>
               </InlineNotification>
             {/key}
-          {:else if !errors.length && took && shown}
+          {:else if latex && !errors.length && took && shown}
             {#key shown}
               <InlineNotification kind="success" lowContrast focusOnOpen={false} timeout={4000} title="Compiled"
                 subtitle="{pages} page{pages === 1 ? '' : 's'} · {took.toFixed(1)} s" closeButtonDescription="Hide" />
@@ -466,6 +540,7 @@
     font: 12px/18px "IBM Plex Mono", ui-monospace, monospace; color: var(--cds-text-secondary);
   }
   .log-lines .hit { color: var(--cds-text-error); font-weight: 600; }
+  .starting { position: absolute; top: 16px; left: 16px; z-index: 4; }
   .preview-soon { background: var(--pdf-bg); display: grid; place-items: center; color: var(--cds-text-helper); font-size: 14px; }
 
   /* A grip on the splitter's line, only while the pointer is near (or dragging / keyboard focus) */
