@@ -53,7 +53,7 @@ export const collab = new Server<Context>({
   async onAuthenticate({ token, documentName, connectionConfig }) {
     const user = await findUser((await verifyToken(token)).sub);
     const role = user && (await roleIn(documentName, user.id));
-    if (!role) throw new Error("not a member of this project");
+    if (!role || user.blockedAt) throw new Error("not a member of this project");
     connectionConfig.readOnly = role === "viewer";
     return { user };
   },
@@ -146,6 +146,31 @@ export function memberChanged(projectId: string, userId: string, role: string | 
       connection.close();
     }
   }
+}
+
+/** Closes the matching editor connections, telling the browser it was removed */
+export function closeConnections(match: (projectId: string, userId: string) => boolean) {
+  for (const [projectId, doc] of collab.hocuspocus.documents) {
+    for (const connection of doc.getConnections()) {
+      if (!match(projectId, (connection.context as Context).user.id)) continue;
+      connection.sendStateless(JSON.stringify({ type: "removed" }));
+      connection.close();
+    }
+  }
+}
+
+/** Open editors right now: connections, people, projects */
+export function onlineNow() {
+  const people = new Set<string>();
+  let connections = 0;
+  let projects = 0;
+  for (const doc of collab.hocuspocus.documents.values()) {
+    const list = doc.getConnections();
+    if (list.length) projects++;
+    connections += list.length;
+    for (const c of list) people.add((c.context as Context).user.id);
+  }
+  return { connections, people: people.size, projects };
 }
 
 /** Tells everyone who has the project open, e.g. { type: "project" } after a rename */

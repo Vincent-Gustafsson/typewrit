@@ -4,6 +4,7 @@
   import Logout from 'carbon-icons-svelte/lib/Logout.svelte';
   import Light from 'carbon-icons-svelte/lib/Light.svelte';
   import Asleep from 'carbon-icons-svelte/lib/Asleep.svelte';
+  import Dashboard from 'carbon-icons-svelte/lib/Dashboard.svelte';
   import { currentUser, logout, justLoggedIn } from './lib/auth';
   import { api, type Me, type Project } from './lib/api';
   import Projects from './home/Projects.svelte';
@@ -77,6 +78,9 @@
   let project: Project | undefined;
   // Monaco and the editor are big: only load them on a project's page
   const loadProject = () => import('./project/Project.svelte').then((m) => m.default);
+  // The admin site and its charts: only for admins
+  const loadAdmin = () => import('./admin/Admin.svelte').then((m) => m.default);
+  $: adminPage = path === '/admin' && me?.signedUp && me.admin;
 
   $: inApp = !!doc || state === 'error' || (state === 'loading' && slow) || !!me?.signedUp;
 </script>
@@ -91,9 +95,13 @@
   <Header href="/">
     <svelte:fragment slot="platform"><span class="logo" aria-hidden="true"><LogoGlyph /></span>typewrit</svelte:fragment>
     {#if project}<span class="divider" aria-hidden="true"></span><span class="crumb">{project.name}</span>{/if}
+    {#if adminPage}<span class="divider" aria-hidden="true"></span><span class="crumb">Admin</span>{/if}
     <HeaderUtilities>
       <div id="header-tools"></div> <!-- a page's own tools (the project page: who's here, Share) -->
       <HeaderGlobalAction iconDescription={dark ? 'Light theme' : 'Dark theme'} tooltipAlignment="end" icon={dark ? Light : Asleep} on:click={toggleTheme} />
+      {#if me?.signedUp && me.admin && !adminPage}
+        <HeaderGlobalAction iconDescription="Admin" tooltipAlignment="end" icon={Dashboard} on:click={() => (location.href = '/admin')} />
+      {/if}
       {#if me?.signedUp}
         <HeaderGlobalAction iconDescription="Log out" tooltipAlignment="end" icon={Logout} on:click={logout} />
       {/if}
@@ -107,6 +115,15 @@
       <div class="narrow-page"><InlineLoading description="Logging you in…" /></div>
     {:else if state === 'error'}
       <div class="narrow-page"><InlineNotification kind="error" lowContrast hideCloseButton title="Something went wrong" subtitle={error} /></div>
+    {:else if me?.signedUp && me.blocked}
+      <div class="narrow-page">
+        <h1>Your account is paused</h1>
+        <p class="sub">An admin has blocked this account, so your projects can't be opened right now. If you think that's a mistake, get in touch with whoever runs typewrit.</p>
+      </div>
+    {:else if adminPage && me?.signedUp}
+      {#await loadAdmin() then AdminPage}
+        <AdminPage {theme} me={me.user.id} />
+      {/await}
     {:else if me?.signedUp && joinToken}
       <div class="narrow-page">
         {#if joinError}

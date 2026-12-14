@@ -11,7 +11,7 @@ const issuer = (process.env.OIDC_ISSUER ?? "").split(",");
 const keys = createRemoteJWKSet(new URL(process.env.OIDC_JWKS_URL ?? "http://invalid"));
 const clientId = process.env.OIDC_CLIENT_ID ?? "typewrit-web";
 
-export type Identity = { sub: string; name: string; email: string | null };
+export type Identity = { sub: string; name: string; email: string | null; admin: boolean };
 export type User = typeof users.$inferSelect;
 
 export async function verifyToken(token: string): Promise<Identity> {
@@ -22,6 +22,8 @@ export async function verifyToken(token: string): Promise<Identity> {
     sub: payload.sub!,
     name: String(payload.given_name ?? payload.name ?? ""),
     email: typeof payload.email === "string" ? payload.email : null,
+    // A Keycloak realm role, given in Keycloak's admin console
+    admin: ((payload.realm_access as { roles?: string[] } | undefined)?.roles ?? []).includes("typewrit-admin"),
   };
 }
 
@@ -45,6 +47,7 @@ export async function findUser(sub: string): Promise<User | undefined> {
 export const requireUser = createMiddleware<{ Variables: { identity: Identity; user: User } }>(async (c, next) => {
   const user = await findUser(c.get("identity").sub);
   if (!user) return c.json({ error: "signup required" }, 403);
+  if (user.blockedAt) return c.json({ error: "blocked" }, 403);
   c.set("user", user);
   seen(user, c.req.header("cf-ipcountry"));
   await next();
