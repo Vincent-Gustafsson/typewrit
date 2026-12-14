@@ -51,6 +51,8 @@ services:
       DEV_LOGIN: "true"
       UMAMI_URL: http://localhost:3100
       UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_CLIENT_SECRET: dev-only
     volumes:
       - projects:/data/projects
     depends_on:

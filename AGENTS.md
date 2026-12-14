@@ -29,7 +29,8 @@ An Overleaf-style editor for short university reports, for me and possibly class
   4. ✅ Markdown: the web-page preview (markdown-it + KaTeX), sync scroll.
   5. ✅ Sharing and collaboration: roles (owner / editor / viewer), invite links, share dialog, live cursors, who's here. Download project (.zip).
   (4 and 5 were built together, to be reviewed together.)
-- **Next:** Umami goes live once the friend's part exists (built and tested locally, off in the chart: "Metrics and analytics" below), then GDPR pages and actions.
+- ✅ GDPR actions: Download my data, Delete my account, admin delete and the unfinished sign-up cleanup also in Keycloak (see "GDPR" below). Production needs the friend's Secret `typewrit-keycloak`.
+- **Next:** Umami goes live once the friend's part exists (built and tested locally, off in the chart: "Metrics and analytics" below), then the privacy policy and terms.
 
 **Roadmap, maybe later:** an "Export to PDF / Word" for Markdown through Pandoc on the server (or Typst with [cmarker](https://typst.app/universe/package/cmarker) + mitex, browser-side, needs Typst 0.15).
 
@@ -63,6 +64,8 @@ server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/compile.ts # LaTeX: writes the files, runs latexmk, logs into `compiles`
   src/typst.ts   # /api/typst: Typst packages and fonts, fetched once and cached in PROJECTS_DIR/.cache
   src/admin.ts   # /api/admin (realm role typewrit-admin): overview, users (block, delete), projects
+  src/account.ts # /api/me/export (Download my data), DELETE /api/me, deleteAccount, the unfinished sign-up cleanup
+  src/keycloak.ts # Keycloak's admin API (client typewrit-server): delete a user, list provider users
   src/metrics.ts # activity per country (hashed), sign-ups per country, /api/events, the hourly job: storage samples, daily_stats rollup, retention
   src/files.ts   # PROJECTS_DIR paths (blobs, PDF, cache), safePath
   src/db/        # Drizzle schema + generated SQL migrations
@@ -74,6 +77,7 @@ web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for co
                  # PdfView (LaTeX), TypstView, MarkdownView, ShareDialog (also opened from the home page)
   src/admin/     # Admin (the admin site at /admin, loaded lazily with Carbon Charts)
   src/Doc.svelte # placeholder Terms / Privacy
+  src/Account.svelte # the header's account menu: Download my data, Delete my account (+ its dialog), Log out
   src/lib/       # auth.ts (oidc-client-ts), api.ts (fetch with the token), latex-language.ts + monaco-theme.ts (from typewrit-old), latex-lite.ts (the demo's toy preview),
                  # typst.ts + typst.worker.ts, markdown.ts, people.ts (initials and colours), download.ts (the zip), umami.ts (page views by route)
 ```
@@ -91,6 +95,7 @@ Keycloak 26.8 (`start-dev`), database `keycloak` in the shared Postgres. Admin c
 
 - **Realm `typewrit`** (`keycloak/import/typewrit-realm.json`), headless, like production:
   - Client `typewrit-web`: public, PKCE S256, redirects and post-logout redirects `http://localhost:8173/*`.
+  - Client `typewrit-server` (secret `dev-only`): confidential, service account only, with `realm-management` `manage-users` + `view-users` and the default client scope **`kc-admin-api`** (Keycloak 26.8 answers 401 to admin API tokens without its audience; the debug log says "Expected audience not available in the token").
   - No registration, no password reset, no login with email, duplicate emails allowed, `VERIFY_PROFILE` off (or users without a last name get a Keycloak form).
   - Providers `google`, `github`, `facebook` (credentials from `.env`, see `.env.example`; `unset` without them) and the fake `dev`. All use the flow **"first login silent"**: only `idp-create-user-if-unique`, so first login creates the user without asking anything and never links to an existing user.
   - Facebook's button is greyed out ("Coming soon") until its OAuth app exists; the realm already has the provider. Usernames `<provider>.<id>` (username template mappers: `${ALIAS}.${CLAIM.sub}` for google and dev, `${ALIAS}.${CLAIM.id}` for github and facebook, whose profiles have `id`, not `sub`; google's and github's templates are confirmed in production (`google.<number>`, `github.<number>`); facebook's is untested).
@@ -117,7 +122,7 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
   - The display name is ours: nothing overwrites it from the token later.
 - **`users`**: `id` (Keycloak `sub`), `name`, `email` (may repeat: no account linking), `tos_version`, `tos_accepted_at`, `created_at`. Raising `TOS_VERSION` sends everyone back to `/welcome` (the sign-up page, shown at whatever URL they opened).
 - `/terms` and `/privacy` are placeholders (`Doc.svelte`) until the real texts exist.
-- Server env (compose): `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID`, `PROJECTS_DIR`, `DEV_LOGIN`, `METRICS_TIMEZONE` (optional), `UMAMI_URL` + `UMAMI_WEBSITE_ID` (optional, both or nothing).
+- Server env (compose): `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID`, `PROJECTS_DIR`, `DEV_LOGIN`, `METRICS_TIMEZONE` (optional), `UMAMI_URL` + `UMAMI_WEBSITE_ID` (optional, both or nothing), `KEYCLOAK_URL` + `KEYCLOAK_CLIENT_SECRET` (optional, both or nothing: the admin API; `KEYCLOAK_REALM` default `typewrit`, `KEYCLOAK_CLIENT_ID` default `typewrit-server`).
 - Realm files take `${APP_URL:http://localhost:8173}` (the app's redirects) and `${KC_PUBLIC_URL:…}` (the dev-idp's browser-facing URL); the fake provider calls dev-idp at `http://localhost:8080` (Keycloak calling itself). The production realm is set up by hand in the friend's Keycloak (no file; what it must contain is in `deploy/README.md`).
 - Theme: cookie `typewrit-theme` (`g10` / `g100`), else the OS; `index.html` sets it before CSS loads; the header toggles it.
 - **Design rule:** screens copy typewrit-old's design exactly (its components, CSS and `design/DESIGN.md` in `../typewrit-old`); only what new features need changes. List the deliberate differences when porting.
@@ -219,7 +224,7 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
   - Overview (`GET /api/admin/overview`, refreshed every 30 s): tiles (online now from Hocuspocus's open connections, active today / this week / this month, users with new today and blocked, projects, compiles today, storage = `PROJECTS_DIR` + database, with the free space of the disk underneath: the volume's own size isn't measurable, since `statfs` sees the whole disk it lives on, e.g. Docker's virtual disk locally, the node's disk with `local-path`); charts for the last 90 days (people per day: active, editing, new; weekly and monthly active; compiles per day ok/failed; compile time p50/p95; active this month and sign-ups by country; storage); biggest projects and users (latest storage sample).
   - Users (`GET /api/admin/users?q=`, name / email / id, 200 max): joined, last active, projects owned and shared, storage owned; ⋮ Block / Unblock (`POST …/users/:id/block { blocked }`) and Delete (`DELETE …/users/:id`, asks first). Not yourself.
     - **Blocked** (`users.blocked_at`): every API route answers 403 `blocked`, Hocuspocus refuses them, their open editors close; `/api/me` says `blocked: true` and the app shows "Your account is paused".
-    - **Delete**: the user, the projects they own (rows and folders) and their memberships, in one transaction; open editors of them and of those projects close. **Their Keycloak account stays** (they could sign up again); removing it too needs Keycloak admin API credentials: GDPR stage.
+    - **Delete**: the user, the projects they own (rows and folders) and their memberships, in one transaction; open editors of them and of those projects close. Their Keycloak user is deleted too (`deleteAccount`, shared with Delete my account); if that fails, the admin sees a notice. Logging in again with the same provider account starts a new, empty account: blocking keeps someone out.
   - Projects (`GET /api/admin/projects?q=`, name or owner): type, owner, people, size and files (latest sample), LaTeX compiles in 30 days and failures, last failed compile, last edited. No contents, no link into the project.
   - Times come from the API as milliseconds, sizes as numbers. Shown as `en-GB` (13 Dec 2026, 24-hour clock) in the browser's time zone; the charts too.
   - Carbon Charts' install step runs IBM's telemetry (`@ibm/telemetry-js`) unless `IBM_TELEMETRY_DISABLED=true`: set in `web/Dockerfile` (so compose and CI) and in every check container.
@@ -227,8 +232,13 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
   - **As built:** chart `templates/umami.yaml` (only with `umami.enabled`): Deployment + Service `typewrit-umami`, image `ghcr.io/umami-software/umami:3.5.1`, `DISABLE_TELEMETRY`, probes `/api/heartbeat`, 50m / 256Mi, 512Mi limit; values `umami.enabled` (false), `url`, `websiteId` (empty until the website exists). The server gets `UMAMI_URL` / `UMAMI_WEBSITE_ID` only when both are set, and `/api/config` passes them on (`umami: null` otherwise).
   - `web/src/lib/umami.ts` loads `<url>/script.js` with `data-auto-track="false"` and **`data-do-not-track="true"`** (decided), and `App.svelte` reports the page shown as a route: `/login`, `/welcome`, `/`, `/p/:id`, `/join/:token`, `/admin`, `/paused`, `/terms`, `/privacy` (url and title; never `/callback`, ids, tokens or query strings). The referrer is sent only when it's another site (Chrome trims it to the origin). No cookies or storage (checked).
   - Locally: service `umami` on http://localhost:3100 (`admin` / `umami`), database `umami` in the dev Postgres, the local website's id in `.env` (`UMAMI_WEBSITE_ID`). Umami silently drops headless browsers (`HeadlessChrome` user agent): tests must override the user agent.
-- **GDPR:** analytics first-party, in our database, no cookies beyond the strictly necessary (session, theme), so no consent banner. Still needed: privacy policy and terms (list Umami and every other service), delete my account (everything, blobs and events too), download my data (projects as a zip), retention periods, EU hosting if possible, only name and email from the providers. The privacy policy is linked, not accepted (account data is processed because the service needs it, not by consent).
-  - Keycloak keeps a user from the first login even if `/welcome` is never finished: a cleanup job deletes Keycloak users without a `users` row after a few days (Keycloak admin API).
+- **GDPR:** analytics first-party, in our database, no cookies beyond the strictly necessary (session, theme), so no consent banner. Still needed: privacy policy and terms (list Umami and every other service), retention periods, EU hosting if possible, only name and email from the providers. The privacy policy is linked, not accepted (account data is processed because the service needs it, not by consent).
+  - **As built:** the header's Log out button became an **account menu** (Carbon `ProfileMenu`, avatar with initials): Download my data, Delete my account, Log out.
+    - **Download my data** (`GET /api/me/export`): a zip with `README.txt`, `account.json`, `projects.json` (projects you're in, your role), `sessions.json` (presence), `compiles.json`, `events.json` and `projects/<name>/…` (every project you're in, files as in Download project).
+    - **Delete my account** (`DELETE /api/me` `{ name }`, must equal your display name, else 400): a danger dialog where you type your name, warns when projects you own are shared with others (they go too), offers Download my data first. Deletes the projects you own (rows and folders), the user row (memberships, presence, compiles, events cascade), closes open editors, then the Keycloak user. The browser drops its tokens and the login page says goodbye (`sessionStorage` `typewrit-goodbye`, shown once).
+    - `country_seen` and `signup_countries` keep nothing that points to the person (salted hashes, counters); `daily_stats` has no user ids; `storage_samples` keeps project ids and sizes (the history outlives the project).
+    - **Unfinished sign-ups:** Keycloak creates a user at the first login even if `/welcome` is never finished. The hourly job (`cleanupUnfinishedSignups`) deletes Keycloak users with a provider username (`google.`, `github.`, `facebook.`, `dev.`) older than 7 days without a `users` row (admins and service accounts are never touched).
+    - All three need `KEYCLOAK_URL` + `KEYCLOAK_CLIENT_SECRET`; without them accounts are deleted in our database only and the cleanup does nothing.
 - Suggested, not decided: nightly backups of Postgres and the projects volume, GlitchTip (browser errors), Uptime Kuma.
 
 ## Server basics
@@ -251,13 +261,13 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
   - **His own Argo CD Application** (path `deploy/chart/typewrit`). `deploy/argocd/typewrit.yaml` is only for a cluster we'd own; not used on his.
 - **No Keycloakify:** the login page is the app's own; its "Continue with Google / GitHub" buttons send `kc_idp_hint=<provider>` so Keycloak goes straight to the provider and never shows its own pages (Facebook greyed out until its OAuth app exists). Realm side: providers named `google`, `github`, `facebook`; first login asks nothing; no account linking; duplicate emails allowed. First login lands on the app's own `/welcome` (name, ToS).
 - **Umami** for anonymous visit analytics, its own host `umami.typewrit.app`. **The friend provides** the role and database `umami` in `typewrit-db`, the Secret `typewrit-umami` (`DATABASE_URL`, `APP_SECRET`; created by him, values never in the repo, not even sealed: his wish) and the Ingress. Change its first login `admin` / `umami` right after the first start.
-- **Secrets** are never committed, not even as SealedSecrets: the cluster owner creates the Secrets the chart reads (`typewrit-db-app` via CNPG, `typewrit-umami`). His Sealed Secrets certificate exists if that ever changes (not in the repo).
+- **Secrets** are never committed, not even as SealedSecrets: the cluster owner creates the Secrets the chart reads (`typewrit-db-app` via CNPG, `typewrit-umami`, `typewrit-keycloak` with `KEYCLOAK_CLIENT_SECRET`, optional in the chart). His Sealed Secrets certificate exists if that ever changes (not in the repo).
 - **The server:** exactly 1 replica with the `Recreate` strategy (collaboration and compile state live in memory, and the projects volume is ReadWriteOnce).
 - **Traffic:** the friend's cluster opens no ports. A Cloudflare Tunnel routes `typewrit.app` and `*.typewrit.app` to his Traefik; Cloudflare terminates TLS. Subdomains must be one level deep (the certificate covers `*.typewrit.app`). WebSockets pass through.
   - Traefik sees plain HTTP from cloudflared; our app builds URLs from `location.origin` and doesn't care; Keycloak needs `KC_HOSTNAME=https://auth.typewrit.app` or trusted forwarded headers.
   - Visitor country and IP arrive as Cloudflare's `CF-IPCountry` / `CF-Connecting-IP` headers.
 - **As built:**
-  - Chart `deploy/chart/typewrit`: server Deployment (1 replica, `Recreate`, uid/gid/fsGroup 1000 = TeX Live's `texlive`, probes `/healthz` startup+liveness and `/readyz` readiness) and Service, PVC `typewrit-projects` for `PROJECTS_DIR` (kept on uninstall), web Deployment (nginx, `/healthz`) and Service. Values: `serverTag` / `webTag` (written by CI), `oidc` (issuer, JWKS URL, client id), `devLogin` (false), sizes, storage class, resources.
+  - Chart `deploy/chart/typewrit`: server Deployment (1 replica, `Recreate`, uid/gid/fsGroup 1000 = TeX Live's `texlive`, probes `/healthz` startup+liveness and `/readyz` readiness) and Service, PVC `typewrit-projects` for `PROJECTS_DIR` (kept on uninstall), web Deployment (nginx, `/healthz`) and Service. Values: `serverTag` / `webTag` (written by CI), `oidc` (issuer, JWKS URL, client id), `keycloak` (admin API: url, realm, clientId; the secret from the Secret `typewrit-keycloak`, `optional: true`), `devLogin` (false), sizes, storage class, resources.
   - `.github/workflows/build.yaml`: on push to `main` touching `server/`, `web/` or the workflow: builds only the changed images (the server job frees runner disk first: TeX Live), pushes `ghcr.io/vincent-gustafsson/typewrit-{server,web}:<short sha>` (public packages), then commits `deploy: <sha>` with the new tags to `values.yaml` (as `github-actions[bot]`; such commits start no workflow). **`git pull --rebase` before pushing after a build.**
 - Checking the chart without a cluster: `helm lint` / `helm template` with the `alpine/helm:3` image in Docker; the render must contain only Deployment, Service and PersistentVolumeClaim.
 - Open questions for the friend: backups, realm-only admin access for us.

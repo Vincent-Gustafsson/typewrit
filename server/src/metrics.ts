@@ -90,11 +90,12 @@ eventsApi.post("/", async (c) => {
 
 // The "nightly" work runs at startup and then every hour; each part does only what's still missing
 let running = false;
-export function startJobs() {
+export function startJobs(more: (() => Promise<unknown>)[] = []) {
   const tick = () => {
     if (running) return;
     running = true;
     jobs()
+      .then(async () => { for (const job of more) await job(); })
       .catch((e) => console.error("metrics job:", e))
       .finally(() => (running = false));
   };
