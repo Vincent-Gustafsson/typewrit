@@ -52,7 +52,7 @@ The realm exists on his cluster and is set up by hand in the admin console; **do
 - Realm role `typewrit-admin`: whoever has it gets the admin site (`/admin`). Given by hand to the admins' own login accounts (e.g. `github.<number>`).
 - Keycloak must see the public host and scheme (`KC_HOSTNAME=https://auth.typewrit.app`, or Traefik trusting the tunnel's `X-Forwarded-*` headers).
 
-The server's OIDC settings are chart values (`appUrl`, `oidc.issuer`, `oidc.jwksUrl`, `oidc.clientId`), and so is the admin API (`keycloak.url`, `realm`, `clientId`); `DEV_LOGIN` is `false`.
+The server's OIDC settings are chart values (`appUrl`, `oidc.issuer`, `oidc.jwksUrl`, `oidc.clientId`), and so is the admin API (`keycloak.url`, `realm`, `clientId`). `keycloak.url` must reach Keycloak's `/admin` paths, which the public `auth.typewrit.app` doesn't route: use Keycloak's internal Service address, reachable from the `typewrit` namespace. The server also uses it for login, refresh and logout; `DEV_LOGIN` is `false`.
 
 ## Turning on Umami (once the cluster owner's part exists)
 

@@ -15,9 +15,9 @@ oidc:
   jwksUrl: https://auth.typewrit.app/realms/typewrit/protocol/openid-connect/certs
   clientId: typewrit-web
 
-# Admin API client; its secret is read from the Secret typewrit-keycloak (optional)
+# Keycloak's internal address (login, refresh, logout, admin API); the admin client's secret is read from the Secret typewrit-keycloak
 keycloak:
-  url: https://auth.typewrit.app
+  url: http://keycloak-service.keycloak.svc.cluster.local:8080
   realm: typewrit
   clientId: typewrit-server
 
