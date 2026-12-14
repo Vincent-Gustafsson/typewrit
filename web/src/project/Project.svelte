@@ -35,7 +35,6 @@
   import { kits, languageOf } from '../lib/kits';
   import { editorSettings, fontSizes } from '../lib/editor-settings';
   import { api, apiBytes, json, type Project } from '../lib/api';
-  import { getToken } from '../lib/auth';
 
   export let id: string;
   export let theme: string;
@@ -64,7 +63,6 @@
   const provider = new HocuspocusProvider({
     url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/collab`,
     name: id,
-    token: getToken, // a function, so a reconnect gets a fresh token
     onStatus: (e) => (status = e.status),
     onSynced: () => (synced = true),
     onAuthenticationFailed: () => (notFound = true),

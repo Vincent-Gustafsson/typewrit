@@ -1,45 +1,19 @@
-import { UserManager, type User } from 'oidc-client-ts';
+// The server logs in with Keycloak and keeps the tokens; the browser only has an HttpOnly session cookie
 
 export type Provider = 'google' | 'github' | 'dev';
 
-// From /api/config, so one build works with any Keycloak
-export const config: {
-  issuer: string; clientId: string; devLogin: boolean;
-  umami: { url: string; websiteId: string } | null;
-} = await (await fetch('/api/config')).json();
+export const config: { devLogin: boolean; umami: { url: string; websiteId: string } | null } =
+  await (await fetch('/api/config')).json();
 
-export const auth = new UserManager({
-  authority: config.issuer,
-  client_id: config.clientId,
-  redirect_uri: `${location.origin}/callback`,
-  post_logout_redirect_uri: `${location.origin}/`,
-  scope: 'openid profile email',
-  automaticSilentRenew: true,
-});
+// Set for a minute by the server's login callback
+export const justLoggedIn = document.cookie.split('; ').includes('typewrit-just-in=1');
+if (justLoggedIn) document.cookie = 'typewrit-just-in=; Path=/; Max-Age=0';
 
-export let justLoggedIn = false;
-
-// The logged-in user, or null. Finishes the login when this page load is Keycloak's redirect back.
-export async function currentUser(): Promise<User | null> {
-  if (location.pathname === '/callback') {
-    const user = await auth.signinRedirectCallback();
-    justLoggedIn = true;
-    history.replaceState(null, '', (user.state as string | undefined) ?? '/');
-    return user;
-  }
-  const user = await auth.getUser();
-  if (!user?.expired) return user;
-  return auth.signinSilent().catch(() => null);
-}
-
-// kc_idp_hint: Keycloak goes straight to the provider and never shows a page of its own
+// Comes back to this page afterwards (e.g. an invite link)
 export const loginWith = (provider: Provider) =>
-  auth.signinRedirect({ state: location.pathname, extraQueryParams: { kc_idp_hint: provider } });
+  location.assign(`/api/auth/login?${new URLSearchParams({ provider, return: location.pathname })}`);
 
-export const logout = () => auth.signoutRedirect();
-
-export async function getToken(): Promise<string> {
-  const user = await currentUser();
-  if (!user) throw new Error('not logged in');
-  return user.access_token;
+export async function logout() {
+  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  location.assign('/');
 }

@@ -1,5 +1,4 @@
 // The page's side of the Typst worker: one compile at a time, and only the latest request waits
-import { getToken } from './auth';
 
 export type TypstDiagnostic = {
   file?: string; // a project file, or undefined inside a package
@@ -12,7 +11,7 @@ export type TypstDiagnostic = {
   msg: string;
 };
 export type TypstRequest = {
-  seq: number; token: string; projectId: string; main: string; pdf: boolean;
+  seq: number; projectId: string; main: string; pdf: boolean;
   texts: Record<string, string>; blobs: Record<string, string>;
 };
 export type TypstResult = { seq: number; ms: number; diagnostics: TypstDiagnostic[]; svg?: string; pdf?: Uint8Array; failure?: string };
@@ -32,10 +31,9 @@ export class Typst {
 
   async compile(files: TypstFiles, pdf = false): Promise<TypstResult> {
     const seq = ++this.seq;
-    const token = await getToken();
     return new Promise((resolve) => {
       this.waiting.set(seq, resolve);
-      this.worker.postMessage({ ...files, seq, token, projectId: this.projectId, pdf } satisfies TypstRequest);
+      this.worker.postMessage({ ...files, seq, projectId: this.projectId, pdf } satisfies TypstRequest);
     });
   }
 

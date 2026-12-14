@@ -2,7 +2,7 @@ import { Server } from "@hocuspocus/server";
 import { Database } from "@hocuspocus/extension-database";
 import { eq, isNull, sql } from "drizzle-orm";
 import * as Y from "yjs";
-import { findUser, verifyToken, type User } from "./auth.ts";
+import { findUser, identityFromHeaders, type User } from "./auth.ts";
 import { db } from "./db/index.ts";
 import { documents, presence, projects, type ProjectType } from "./db/schema.ts";
 import { roleIn } from "./projects.ts";
@@ -53,8 +53,9 @@ export const collab = new Server<Context>({
   quiet: true,
   stopOnSignals: false,
 
-  async onAuthenticate({ token, documentName, connectionConfig }) {
-    const user = await findUser((await verifyToken(token)).sub);
+  async onAuthenticate({ requestHeaders, documentName, connectionConfig }) {
+    const identity = await identityFromHeaders(requestHeaders);
+    const user = identity && (await findUser(identity.sub));
     const role = user && (await roleIn(documentName, user.id));
     if (!role || user.blockedAt) throw new Error("not a member of this project");
     connectionConfig.readOnly = role === "viewer";

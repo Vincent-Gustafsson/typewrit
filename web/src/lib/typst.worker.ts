@@ -12,9 +12,8 @@ const FONTS = [
   'NewCMMath-Regular.otf', 'NewCMMath-Bold.otf', 'NewCMMath-Book.otf',
 ];
 
-let token = '';
 const get = async (path: string) => {
-  const res = await fetch(`/api${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await fetch(`/api${path}`);
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 };
@@ -29,7 +28,6 @@ const registry = {
     if (packages.has(key)) return packages.get(key);
     const req = new XMLHttpRequest();
     req.open('GET', `/api/typst/packages/preview/${key}.tar.gz`, false);
-    req.setRequestHeader('Authorization', `Bearer ${token}`);
     req.overrideMimeType('text/plain; charset=x-user-defined');
     req.send();
     if (req.status !== 200) return undefined; // not remembered: a later compile tries again
@@ -103,7 +101,6 @@ function diagnostic(d: Raw): TypstDiagnostic {
 }
 
 async function handle(req: TypstRequest) {
-  token = req.token;
   const t = performance.now();
   let out: TypstResult;
   try {

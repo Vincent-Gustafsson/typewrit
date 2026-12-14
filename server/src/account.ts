@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import { Hono } from "hono";
 import { sql } from "./db/index.ts";
-import type { User } from "./auth.ts";
+import { endUserSessions, type User } from "./auth.ts";
 import { closeConnections } from "./collab.ts";
 import { projectDir } from "./files.ts";
 import { deleteKeycloakUser, keycloakAdmin, providerUsers } from "./keycloak.ts";
@@ -16,6 +16,7 @@ export async function deleteAccount(id: string) {
     return tx`delete from users where id = ${id} returning id`;
   });
   if (!row) return null;
+  await endUserSessions(id);
   closeConnections((projectId, userId) => userId === id || owned.includes(projectId));
   for (const p of owned) await rm(projectDir(p), { recursive: true, force: true });
   let keycloak: string;

@@ -1,9 +1,5 @@
-import { getToken } from './auth';
-
 async function request(path: string, init: RequestInit = {}) {
-  const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${await getToken()}`);
-  const res = await fetch(`/api${path}`, { ...init, headers });
+  const res = await fetch(`/api${path}`, init);
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
     throw Object.assign(new Error(body?.error ?? `${init.method ?? 'GET'} /api${path}: ${res.status}`), { status: res.status });

@@ -4,7 +4,7 @@
   import Light from 'carbon-icons-svelte/lib/Light.svelte';
   import Asleep from 'carbon-icons-svelte/lib/Asleep.svelte';
   import Dashboard from 'carbon-icons-svelte/lib/Dashboard.svelte';
-  import { currentUser, justLoggedIn } from './lib/auth';
+  import { justLoggedIn } from './lib/auth';
   import { api, type Me, type Project } from './lib/api';
   import Projects from './home/Projects.svelte';
   import Login from './login/Login.svelte';
@@ -22,7 +22,7 @@
   }
 
   const docs: Record<string, string> = { '/terms': 'Terms of Service', '/privacy': 'Privacy Policy' };
-  let path = location.pathname; // updated after login: the redirect restores the original path
+  let path = location.pathname;
   const doc = docs[location.pathname];
 
   let state: 'loading' | 'out' | 'in' | 'error' = 'loading';
@@ -38,15 +38,15 @@
   let welcome = false;
 
   if (!doc) {
-    currentUser()
-      .then(async (user) => {
-        if (!user) return (state = 'out');
-        path = location.pathname;
-        [me] = await Promise.all([api<Me>('/me'), fonts]);
+    api<Me>('/me')
+      .then(async (m) => {
+        await fonts;
+        me = m;
         welcome = justLoggedIn || !sessionStorage.getItem('typewrit-welcomed');
         state = 'in';
       })
       .catch((e) => {
+        if ((e as { status?: number }).status === 401) return (state = 'out');
         error = String(e);
         state = 'error';
       })

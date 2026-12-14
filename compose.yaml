@@ -25,7 +25,9 @@ services:
       KC_DB_URL: jdbc:postgresql://db:5432/keycloak
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: keycloak
-      KC_HOSTNAME_STRICT: "false"
+      KC_HOSTNAME: http://localhost:8173
+      KC_HOSTNAME_ADMIN: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_PROXY_HEADERS: xforwarded
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-unset}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-unset}
@@ -45,6 +47,8 @@ services:
       OIDC_ISSUER: http://localhost:8173/realms/typewrit
       OIDC_JWKS_URL: http://keycloak:8080/realms/typewrit/protocol/openid-connect/certs
       OIDC_CLIENT_ID: typewrit-web
+      OIDC_CLIENT_SECRET: dev-web-secret
+      APP_URL: http://localhost:8173
       PROJECTS_DIR: /data/projects
       DEV_LOGIN: "true"
       UMAMI_URL: http://localhost:3100

@@ -3,7 +3,7 @@
   import Download from 'carbon-icons-svelte/lib/Download.svelte';
   import TrashCan from 'carbon-icons-svelte/lib/TrashCan.svelte';
   import Logout from 'carbon-icons-svelte/lib/Logout.svelte';
-  import { auth, logout } from './lib/auth';
+  import { logout } from './lib/auth';
   import { api, json, type Project } from './lib/api';
   import { downloadMyData } from './lib/download';
   import { colorOf, initialsOf } from './lib/people';
@@ -36,7 +36,6 @@
     busy = true;
     try {
       await api('/me', json('DELETE', { name: typed }));
-      await auth.removeUser();
       sessionStorage.setItem('typewrit-goodbye', '1');
       location.href = '/';
     } catch (e) {

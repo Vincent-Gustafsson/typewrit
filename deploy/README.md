@@ -26,7 +26,11 @@ git push (main) ──► GitHub Actions: build the changed images ──► ghc
 - **PostgreSQL** (CloudNativePG): Cluster `typewrit-db`, database and owner `typewrit`. The server reads the key `uri` of the generated Secret `typewrit-db-app` as `DATABASE_URL`. Migrations run when the server starts.
 - **Ingress** for host `typewrit.app` on a dedicated Traefik entrypoint (Cloudflare Tunnel in front, TLS terminated there): `/api` → Service `typewrit-server` port `api`; `/collab` (WebSocket) → `typewrit-server` port `collab`; `/` → `typewrit-web` port `http`.
 - **Keycloak** at `https://auth.typewrit.app`, realm `typewrit` (issuer `https://auth.typewrit.app/realms/typewrit`).
-- The Secret `typewrit-keycloak` with the key `KEYCLOAK_CLIENT_SECRET`: the secret of the Keycloak client `typewrit-server` (Clients → typewrit-server → Credentials), which the server uses to delete Keycloak users (when someone deletes their account, an admin deletes a user, or a sign-up was never finished). Optional: without it the server starts anyway and those Keycloak users stay. Restart the server after creating or changing it (`kubectl -n typewrit rollout restart deployment typewrit-server`): env from a Secret is read at start.
+- The Secret `typewrit-keycloak` with two keys:
+  - `OIDC_CLIENT_SECRET`: the secret of the login client `typewrit-web` (Clients → typewrit-web → Credentials). **Required**: without it nobody can log in (the server starts anyway and logs `OIDC_CLIENT_SECRET is not set`).
+  - `KEYCLOAK_CLIENT_SECRET`: the secret of the Keycloak client `typewrit-server` (Clients → typewrit-server → Credentials), which the server uses to delete Keycloak users (when someone deletes their account, an admin deletes a user, or a sign-up was never finished). Optional: without it the server starts anyway and those Keycloak users stay.
+
+  Restart the server after creating or changing it (`kubectl -n typewrit rollout restart deployment typewrit-server`): env from a Secret is read at start.
 - **Umami** (visit analytics, at `https://umami.typewrit.app`), before `umami.enabled` is set to `true`:
   - A database role `umami` and a database `umami` owned by it, in `typewrit-db`.
   - The Secret `typewrit-umami` with the keys `DATABASE_URL` (`postgresql://umami:<password>@typewrit-db-rw:5432/umami`; the password must be URL-safe) and `APP_SECRET` (a long random string). The repo never sees the values.
@@ -39,16 +43,16 @@ If the chart's names (Services, port names, PVC, the Secret it reads) ever chang
 
 The realm exists on his cluster and is set up by hand in the admin console; **do not create, replace or import over it**. What it must contain (the dev realm `keycloak/import/typewrit-realm.json` has the same setup for local use):
 
-- Realm settings: registration off, password reset off, remember me off, login with email off, duplicate emails **allowed**, `VERIFY_PROFILE` required action disabled (otherwise users without a last name get a Keycloak form).
+- Realm settings: Sessions → SSO Session Idle **14 days**, SSO Session Max **60 days** (they cap how long a login lasts; Keycloak's defaults are 30 minutes and 10 hours). Registration off, password reset off, remember me off, login with email off, duplicate emails **allowed**, `VERIFY_PROFILE` required action disabled (otherwise users without a last name get a Keycloak form).
 - Authentication flow `first login silent`: one execution, `idp-create-user-if-unique`, REQUIRED. Every identity provider uses it as its first broker login flow (first login creates the user and asks nothing; never links to an existing user).
 - Identity providers `google` and `github` (aliases exactly these; the app sends `kc_idp_hint=<alias>`), with their client ids and secrets. Each provider's OAuth app gets the callback `https://auth.typewrit.app/realms/typewrit/broker/<alias>/endpoint`.
 - Username mappers (`oidc-username-idp-mapper`, IMPORT): `${ALIAS}.${CLAIM.sub}` for google, `${ALIAS}.${CLAIM.id}` for github (both confirmed in production).
-- Client `typewrit-web`: public, PKCE S256, redirect URIs and post-logout redirect URIs `https://typewrit.app/*`, web origins `+`.
+- Client `typewrit-web`: **confidential** (client authentication on), standard flow only, PKCE S256, valid redirect URI exactly `https://typewrit.app/api/auth/callback`, no post-logout redirect URIs or web origins needed. The server logs in with it and keeps the tokens; the browser only gets an HttpOnly session cookie.
 - Client `typewrit-server`: confidential (client authentication on), **only** "Service account roles" enabled (no standard flow, no direct access grants). Service account roles: `realm-management` → `manage-users` and `view-users`. Client scopes: add `kc-admin-api` as **Default** (Keycloak 26.8 refuses admin API tokens without it: 401).
 - Realm role `typewrit-admin`: whoever has it gets the admin site (`/admin`). Given by hand to the admins' own login accounts (e.g. `github.<number>`).
 - Keycloak must see the public host and scheme (`KC_HOSTNAME=https://auth.typewrit.app`, or Traefik trusting the tunnel's `X-Forwarded-*` headers).
 
-The server's OIDC settings are chart values (`oidc.issuer`, `oidc.jwksUrl`, `oidc.clientId`), and so is the admin API (`keycloak.url`, `realm`, `clientId`); `DEV_LOGIN` is `false`.
+The server's OIDC settings are chart values (`appUrl`, `oidc.issuer`, `oidc.jwksUrl`, `oidc.clientId`), and so is the admin API (`keycloak.url`, `realm`, `clientId`); `DEV_LOGIN` is `false`.
 
 ## Turning on Umami (once the cluster owner's part exists)
 
