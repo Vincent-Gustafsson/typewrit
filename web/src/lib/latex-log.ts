@@ -1,4 +1,4 @@
-// Errors from a LaTeX log (from the PoC, see "Compiling" in AGENTS.md).
+// Errors from a LaTeX log.
 // Most look like "./main.tex:3: Undefined control sequence." (-file-line-error).
 // Some still use the old "! message" form with the line on a later "l.<n>" line
 // (e.g. a missing .sty), and errors at end of file have no line at all (line: null).

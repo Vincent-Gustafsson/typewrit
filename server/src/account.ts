@@ -8,10 +8,7 @@ import { deleteKeycloakUser, keycloakAdmin, providerUsers } from "./keycloak.ts"
 import { projectEntries } from "./sharing.ts";
 import { zip } from "./zip.ts";
 
-/**
- * Deletes a user everywhere: the projects they own (rows and folders), their memberships, events, editor sessions and
- * compiles (cascades), then their Keycloak user. Returns null if there was no such user.
- */
+/** Deletes a user, the projects they own and their Keycloak user. Returns null if there was no such user. */
 export async function deleteAccount(id: string) {
   const owned = (await sql`select project_id from project_members where user_id = ${id} and role = 'owner'`).map((r) => r.project_id as string);
   const [row] = await sql.begin(async (tx) => {
@@ -30,7 +27,7 @@ export async function deleteAccount(id: string) {
   return { projects: owned.length, keycloak };
 }
 
-// Keycloak creates a user at the first login; who never finishes sign-up (/welcome) is deleted there after a week
+// Keycloak users who never finished sign-up
 const UNFINISHED_DAYS = 7;
 export async function cleanupUnfinishedSignups() {
   if (!keycloakAdmin) return;
@@ -43,10 +40,8 @@ export async function cleanupUnfinishedSignups() {
 const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2) + "\n", "utf8");
 const safeName = (name: string) => name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, "-").trim() || "project";
 
-// /api/me/...: your own account
 export const meApi = new Hono<{ Variables: { user: User } }>();
 
-// Everything we keep about you, as a zip
 meApi.get("/export", async (c) => {
   const id = c.get("user").id;
   const [account] = await sql`
@@ -87,7 +82,7 @@ meApi.get("/export", async (c) => {
   return c.body(new Uint8Array(zip(entries)), 200, { "Content-Type": "application/zip", "Cache-Control": "no-store" });
 });
 
-// Deleting your own account: { name } must match, so it can't happen by accident
+// The typed name must match the display name
 meApi.delete("/", async (c) => {
   const user = c.get("user");
   const { name } = (await c.req.json().catch(() => ({}))) as { name?: unknown };

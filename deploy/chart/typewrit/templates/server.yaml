@@ -1,4 +1,4 @@
-# One replica, Recreate: collaboration and compile state live in memory, and the projects volume is ReadWriteOnce
+# Single replica with Recreate: collaboration state is in memory and the volume is ReadWriteOnce
 apiVersion: apps/v1
 kind: Deployment
 metadata:

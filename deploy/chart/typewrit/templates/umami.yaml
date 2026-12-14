@@ -1,5 +1,5 @@
 {{- if .Values.umami.enabled }}
-# Visit analytics. The Secret <release>-umami (DATABASE_URL, APP_SECRET) and the database come from the cluster owner.
+# Reads DATABASE_URL and APP_SECRET from the existing Secret <release>-umami
 apiVersion: apps/v1
 kind: Deployment
 metadata:

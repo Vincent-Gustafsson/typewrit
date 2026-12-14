@@ -109,7 +109,7 @@ export const compiles = pgTable(
   (t) => [index("compiles_started_idx").on(t.startedAt)],
 );
 
-// Metrics: feature usage, sent by the browser in batches (nothing sends any yet)
+// Metrics: feature usage, sent by the browser in batches
 export const events = pgTable(
   "events",
   {
@@ -166,8 +166,8 @@ export const storageSamples = pgTable(
   (t) => [primaryKey({ columns: [t.day, t.projectId] })],
 );
 
-// Metrics: one row per day (UTC), no user ids, kept forever. Activity columns are filled the next night
-// (rolledUpAt), storage columns by that day's sample.
+// Metrics: one row per day (METRICS_TIMEZONE), no user ids, kept forever. Activity columns are filled once the day
+// has ended (rolledUpAt), storage columns by that day's sample.
 export const dailyStats = pgTable("daily_stats", {
   day: date("day").primaryKey(),
   usersTotal: integer("users_total"),

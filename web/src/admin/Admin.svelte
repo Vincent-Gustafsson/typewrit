@@ -8,7 +8,7 @@
   import { api, json } from '../lib/api';
 
   export let theme: 'g10' | 'g100';
-  export let me: string; // your user id: you can't block or delete yourself
+  export let me: string; // can't block or delete themselves
 
   type Day = {
     day: string; active_users: number | null; new_users: number; editors: number; sessions: number;
@@ -42,7 +42,6 @@
   let error = '';
   const fail = (e: unknown) => (error = (e as Error).message);
 
-  // Overview, refreshed every 30 s while open
   let overview: Overview | undefined;
   const loadOverview = () => api<Overview>('/admin/overview').then((o) => (overview = o), fail);
   loadOverview();
@@ -81,7 +80,6 @@
     } catch (e) { fail(e); }
   }
 
-  // Formatting
   function bytes(n: number | null | undefined) {
     if (n == null) return '–';
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -89,7 +87,7 @@
     while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
     return `${n < 10 && i ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
   }
-  // English with day-month order and a 24-hour clock (13 Dec 2026, 14:05), in the browser's time zone
+  // 13 Dec 2026, 14:05 in the browser's time zone
   const LOCALE = 'en-GB';
   const dateFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' });
   const dayFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' });
@@ -110,7 +108,6 @@
   };
   const typeName: Record<string, string> = { latex: 'LaTeX', typst: 'Typst', markdown: 'Markdown' };
 
-  // Charts
   // Carbon Charts checks these at runtime; its option types want enums for plain strings
   const base = (theme: string, title: string, left: string, extra: object = {}): any => ({
     title, theme, height: '280px', toolbar: { enabled: false }, animations: false, locale: { code: LOCALE },
@@ -147,7 +144,6 @@
     axes: { left: { mapsTo: 'group', scaleType: 'labels' }, bottom: { mapsTo: 'value', title: 'Users' } },
   });
 
-  // typewrit's own data; the disk it lives on is shared with everything else on the machine
   $: used = overview?.storage ? overview.storage.files_bytes + overview.storage.database_bytes : null;
   $: week = overview?.active.filter((a) => a.period === 'week').at(-1)?.users ?? 0;
   $: month = overview?.active.filter((a) => a.period === 'month').at(-1)?.users ?? 0;

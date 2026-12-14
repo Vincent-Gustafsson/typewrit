@@ -10,9 +10,8 @@
   export let theme: 'g10' | 'g100';
   export let onToggleTheme: () => void;
 
-  const dev = config.devLogin; // the fake provider: local dev and the trial cluster only
+  const dev = config.devLogin; // dev-idp test login
 
-  // Just deleted your account
   const goodbye = !!sessionStorage.getItem('typewrit-goodbye');
   sessionStorage.removeItem('typewrit-goodbye');
 </script>

@@ -18,12 +18,12 @@ adminApi.use(
   }),
 );
 
-// Timestamps as milliseconds since 1970 (null stays null)
+// Timestamps as epoch milliseconds
 const ms = (column: string) => sql.unsafe(`(extract(epoch from ${column}) * 1000)::float8`);
 
 const like = (q: string | undefined) => `%${(q ?? "").trim().replace(/[\\%_]/g, (m) => "\\" + m)}%`;
 
-// The latest storage sample per project
+// Latest storage sample per project
 const latestSizes = sql`
   select s.project_id, s.document_bytes + s.disk_bytes as bytes, s.files
   from storage_samples s where s.day = (select max(day) from storage_samples)`;
@@ -97,7 +97,6 @@ adminApi.post("/users/:id/block", async (c) => {
   return c.body(null, 204);
 });
 
-// Deletes the user everywhere, Keycloak included (see deleteAccount)
 adminApi.delete("/users/:id", async (c) => {
   const id = c.req.param("id");
   if (id === c.get("user").id) return c.json({ error: "you can't delete yourself" }, 400);

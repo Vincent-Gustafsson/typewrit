@@ -1,7 +1,6 @@
 import * as monaco from "monaco-editor";
 
 // Monaco doesn't read CSS variables, so rebuild a "carbon" theme from the current Carbon tokens.
-// Syntax colours from design/DESIGN.md (LaTeX syntax colors).
 const cssVar = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || undefined;
 const hex = (c?: string) => {
   if (!c) return undefined;

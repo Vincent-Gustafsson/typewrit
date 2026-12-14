@@ -1,5 +1,4 @@
-# On push to main: build the images that changed, push them to GHCR tagged with the short commit SHA,
-# then commit the new tags to deploy/chart/typewrit/values.yaml. Argo CD deploys that commit.
+# Builds the changed images, pushes them to GHCR and commits the new tags to the chart.
 name: build
 
 on:
@@ -46,7 +45,7 @@ jobs:
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     steps:
-      # TeX Live makes the server image ~9 GB; the runner needs the room
+      # The TeX Live image needs the disk space
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
@@ -79,7 +78,7 @@ jobs:
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           tags: ghcr.io/${{ needs.changes.outputs.owner }}/typewrit-web:${{ needs.changes.outputs.tag }}
 
-  # Commits made with GITHUB_TOKEN don't start workflows, so this doesn't loop
+  # Commits made with GITHUB_TOKEN don't trigger workflows
   deploy:
     needs: [changes, server, web]
     if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')

@@ -1,5 +1,5 @@
 FROM node:24-slim AS dev
-# Carbon Charts' install step reports to IBM unless this is set
+# Disables IBM telemetry in Carbon Charts' install step
 ENV IBM_TELEMETRY_DISABLED=true
 WORKDIR /app
 COPY package.json package-lock.json ./

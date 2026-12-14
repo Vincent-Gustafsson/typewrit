@@ -1,6 +1,6 @@
 import * as monaco from "monaco-editor";
 
-// Small LaTeX tokenizer (Monarch), first from mockup/src/MonacoEditor.svelte. Token names map to
+// Small LaTeX tokenizer (Monarch). Token names map to
 // monaco-theme.ts: keyword = commands (purple), delimiter = braces (red), string = math (blue),
 // comment. Math keeps its structure: inside $…$, $$…$$, \(…\), \[…\] and math environments
 // (equation, align, …) the text is tinted as math, but commands and braces keep their colours.
