@@ -32,6 +32,7 @@
   import QuickOpen from './QuickOpen.svelte';
   import EditorToolbar from './EditorToolbar.svelte';
   import SymbolPalette from './SymbolPalette.svelte';
+  import Tips, { type Tip } from './Tips.svelte';
   import { kits, languageOf } from '../lib/kits';
   import { editorSettings, fontSizes } from '../lib/editor-settings';
   import { api, apiBytes, json, type Project } from '../lib/api';
@@ -40,6 +41,8 @@
   export let theme: string;
   export let user: { id: string; name: string };
   export let onproject: (p: Project | undefined) => void = () => {};
+  export let showTips = false; // the first time someone opens the editor
+  export let ontipsdone: () => void = () => {};
 
   let project: Project | undefined;
   let notFound = false;
@@ -324,6 +327,43 @@
   }
 
   let editor: Editor;
+
+  // Once files and the editor are there; not for viewers, who have no toolbar or tree menu
+  let tipsOpen = false;
+  let tipsStarted = false;
+  $: if (showTips && files && editor && project && !viewOnly && !tipsStarted) {
+    tipsStarted = true;
+    setTimeout(() => (tipsOpen = true), 800);
+  }
+  $: tips = project ? tipsFor(project) : [];
+  function tipsFor(p: Project): Tip[] {
+    const preview = {
+      latex: 'The PDF follows as you type, compiled on our server. Ctrl+S recompiles; the toolbar downloads or prints the PDF.',
+      typst: 'The document follows as you type, compiled right in your browser. The toolbar downloads or prints the PDF.',
+      markdown: 'The page follows as you type. Click a paragraph to jump to its line in the editor.',
+    }[p.type];
+    return [
+      { target: () => document.querySelector('.shell .files'), title: 'Your files',
+        text: p.type === 'markdown'
+          ? 'Everything in this project lives here. Add files and folders, and drag images in to upload them.'
+          : 'Everything in this project lives here. Add files and folders, drag images in to upload them, and pick the main file in a file\'s menu.' },
+      { target: () => document.querySelector('[role=toolbar][aria-label=Formatting]'), title: 'Formatting',
+        text: 'Headings, bold, math, figures, tables and more. Ω opens the symbols, and F1 lists every template.' },
+      { target: () => document.querySelector('.preview-pane'), title: 'Live preview', text: preview },
+      { target: () => [...document.querySelectorAll('#header-tools button')].find((b) => b.textContent?.trim() === 'Share'), title: 'Write together',
+        text: p.role === 'owner'
+          ? 'Invite classmates with a link. You see each other\'s cursors as you type.'
+          : 'See who\'s in this project. Everyone\'s cursor shows up as they type.' },
+    ];
+  }
+  function tipsDone(skippedAt: number | null) {
+    tipsOpen = false;
+    showTips = false;
+    ontipsdone();
+    const event = skippedAt ? { name: 'tips.skipped', props: { step: skippedAt } } : { name: 'tips.finished' };
+    api('/me/tips', { method: 'POST' }).catch(() => {});
+    api('/events', json('POST', { events: [event] })).catch(() => {});
+  }
   $: lang = languageOf(current);
   $: kit = lang === 'plaintext' ? undefined : kits[lang];
 
@@ -554,6 +594,8 @@
 {#if quickOpen && project}
   <QuickOpen {paths} {current} mainFile={project.mainFile} onopen={goToFile} onclose={() => (quickOpen = false)} />
 {/if}
+
+{#if tipsOpen}<Tips {tips} ondone={tipsDone} />{/if}
 
 <div class="shell">
 <Splitter bind:size={treeSize} bind:collapsed={treeCollapsed} min="160px" max="480px" collapsedSize="48px"

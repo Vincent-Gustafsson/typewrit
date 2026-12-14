@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { Server } from "@hocuspocus/server";
 import { Database } from "@hocuspocus/extension-database";
 import { eq, isNull, sql } from "drizzle-orm";
@@ -6,6 +9,7 @@ import { findUser, identityFromHeaders, type User } from "./auth.ts";
 import { db } from "./db/index.ts";
 import { documents, presence, projects, type ProjectType } from "./db/schema.ts";
 import { roleIn } from "./projects.ts";
+import { blobPath } from "./files.ts";
 import { compileNow, isCompiling, lastBuild, scheduleCompile, type CompileMessage } from "./compile.ts";
 
 // The file a new project starts with
@@ -44,6 +48,23 @@ Writing reports can be fun. Start typing, and the preview follows.
 Writing reports can be fun. Start typing, and the preview follows.
 `,
 };
+
+// A user's first project starts as a small sample report instead
+const SAMPLE_DIR = new URL("./samples/", import.meta.url);
+const SAMPLE_FILES: Record<ProjectType, string[]> = { latex: ["main.tex", "refs.bib"], typst: ["main.typ", "refs.bib"], markdown: ["main.md"] };
+
+/** Stores the sample report as a new project's document */
+export async function storeSample(projectId: string, type: ProjectType) {
+  const doc = new Y.Doc();
+  const files = doc.getMap<Y.Text | { blob: string; size: number }>("files");
+  for (const name of SAMPLE_FILES[type]) files.set(name, new Y.Text(await readFile(new URL(name, SAMPLE_DIR), "utf8")));
+  const png = await readFile(new URL("plot.png", SAMPLE_DIR));
+  const blob = createHash("sha256").update(png).digest("hex");
+  await mkdir(dirname(blobPath(projectId, blob)), { recursive: true });
+  await writeFile(blobPath(projectId, blob), png);
+  files.set("plot.png", { blob, size: png.length });
+  await db.insert(documents).values({ projectId, state: Y.encodeStateAsUpdate(doc) });
+}
 
 type Context = { user: User; presenceId?: number };
 const latexDocs = new Set<string>(); // open LaTeX documents

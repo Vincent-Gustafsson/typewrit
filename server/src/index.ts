@@ -48,7 +48,7 @@ api.get("/me", async (c) => {
   const identity = c.get("identity");
   const user = await findUser(identity.sub);
   if (user?.blockedAt) return c.json({ signedUp: true, blocked: true, user: { id: user.id, name: user.name } });
-  if (user) return c.json({ signedUp: true, user: { id: user.id, name: user.name }, admin: identity.admin });
+  if (user) return c.json({ signedUp: true, user: { id: user.id, name: user.name }, admin: identity.admin, tipsSeen: !!user.tipsSeenAt });
   return c.json({ signedUp: false, suggestedName: identity.name, tosVersion: TOS_VERSION });
 });
 

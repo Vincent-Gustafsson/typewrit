@@ -70,7 +70,7 @@ server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/projects.ts # /api/projects: list, get, create, rename / main file, delete, blobs (uploads)
   src/sharing.ts # members and roles, invite links (/api/invites), Download project (.zip)
   src/zip.ts     # a minimal zip writer (node:zlib), no dependency
-  src/collab.ts  # Hocuspocus (port 3001): auth, the Yjs document in `documents`, new-project templates, presence rows, triggers LaTeX compiles
+  src/collab.ts  # Hocuspocus (port 3001): auth, the Yjs document in `documents`, new-project templates and the first project's sample, presence rows, triggers LaTeX compiles
   src/compile.ts # LaTeX: writes the files, runs latexmk, logs into `compiles`
   src/typst.ts   # /api/typst: Typst packages and fonts, fetched once and cached in PROJECTS_DIR/.cache
   src/admin.ts   # /api/admin (realm role typewrit-admin): overview, users (block, delete), projects
@@ -78,13 +78,14 @@ server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/keycloak.ts # Keycloak's admin API (client typewrit-server): delete a user, list provider users
   src/metrics.ts # activity per country (hashed), sign-ups per country, /api/events, the hourly job: storage samples, daily_stats rollup, retention
   src/files.ts   # PROJECTS_DIR paths (blobs, PDF, cache), safePath
+  src/samples/   # the sample report a user's first project starts with: main.tex / main.typ / main.md, refs.bib, plot.png
   src/db/        # Drizzle schema + generated SQL migrations
 web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for compose, default stage nginx with the static build
   src/App.svelte # theme, tiny router: /terms, /privacy, else login / sign-up / (header +) home
   src/login/     # AuthLayout (the old login page's hero + panel), Login, Signup, SkewedApp + MiniEditor (the demo card), LogoGoogle (Carbon has no such icon)
   src/home/      # Projects (the home page: welcome, search, table, New project), Welcome (the typed-name animation)
   src/project/   # the editor page, loaded lazily: Project (panes, Hocuspocus, who's here), Editor (Monaco + y-monaco), FileTree, FilePreview, QuickOpen (Ctrl+E),
-                 # PdfView (LaTeX), TypstView, MarkdownView, ShareDialog (also opened from the home page)
+                 # PdfView (LaTeX), TypstView, MarkdownView, ShareDialog (also opened from the home page), Tips (the first-time tips)
   src/admin/     # Admin (the admin site at /admin, loaded lazily with Carbon Charts)
   src/Doc.svelte # placeholder Terms / Privacy
   src/Account.svelte # the header's account menu: Download my data, Delete my account (+ its dialog), Log out
@@ -139,7 +140,7 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
   - `GET /api/me`: `{ signedUp: true, user: { id, name } }` or `{ signedUp: false, suggestedName (given_name), tosVersion }`.
   - `POST /api/signup` `{ name (1–80 chars), tosVersion }`: creates or updates the row (name, email from the token, `tos_version`, `tos_accepted_at`). Every other `/api` route sits behind `requireUser`.
   - The display name is ours: nothing overwrites it from the token later.
-- **`users`**: `id` (Keycloak `sub`), `name`, `email` (may repeat: no account linking), `tos_version`, `tos_accepted_at`, `created_at`. Raising `TOS_VERSION` sends everyone back to `/welcome` (the sign-up page, shown at whatever URL they opened).
+- **`users`**: `id` (Keycloak `sub`), `name`, `email` (may repeat: no account linking), `tos_version`, `tos_accepted_at`, `created_at`, `last_active_at`, `blocked_at`, `tips_seen_at` (the editor tips, finished or skipped; migration `0010`). Raising `TOS_VERSION` sends everyone back to `/welcome` (the sign-up page, shown at whatever URL they opened).
 - `/terms` and `/privacy` are placeholders (`Doc.svelte`) until the real texts exist.
 - Server env (compose): `DATABASE_URL`, `APP_URL` (the app's public origin: redirect URI, cookie `Secure`, the `Origin` check), `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (the login client's; required to log in), `PROJECTS_DIR`, `DEV_LOGIN`, `METRICS_TIMEZONE` (optional), `UMAMI_URL` + `UMAMI_WEBSITE_ID` (optional, both or nothing), `KEYCLOAK_URL` (how the server reaches Keycloak: token, refresh, logout and the admin API) + `KEYCLOAK_CLIENT_SECRET` (optional: the admin API; `KEYCLOAK_REALM` default `typewrit`, `KEYCLOAK_CLIENT_ID` default `typewrit-server`).
 - Realm files take `${APP_URL:http://localhost:8173}` (the app's redirects) and `${KC_PUBLIC_URL:…}` (the dev-idp's browser-facing URL); the fake provider calls dev-idp at `http://localhost:8080` (Keycloak calling itself). The production realm is set up by hand in the friend's Keycloak (no file; what it must contain is in `deploy/README.md`).
@@ -166,6 +167,7 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
   - The ⋮ menu: Rename (not for viewers), Share, Download project (.zip), Delete (owner) or Leave (everyone else, asks first).
   - The intro curtain (`index.html`) only shows after coming back from login (the `typewrit-just-in` cookie), because the login page is now ours.
   - The animated welcome plays after login, after sign-up, and on the first home visit in a tab.
+- **The first project is a sample report** (2026-12-14): when someone creates a project while owning none, `POST /api/projects` stores a ready document instead of the plain template (`storeSample` in `collab.ts`, files from `server/src/samples/`): "Lab 2: Step response" with a title, a few sections, an equation with a reference, the figure `plot.png` (an upload, a generated step-response plot), a table, a list, a citation (`refs.bib`, Åström & Murray; LaTeX with BibTeX `plain`, Typst `#bibliography`) and short comments saying what to try. Markdown: the same in Markdown (footnote instead of a citation, a task list, no comments since raw HTML is off). Later projects get the short template. Deleting all your projects makes the next one a sample again.
 - **Where each type compiles** (decided; built with the editor):
   - **LaTeX:** on the server (TeX Live). The preview shows the PDF, as in typewrit-old.
   - **Typst:** **only in the browser**, with [typst.ts](https://github.com/Myriad-Dreamin/typst.ts) in a Web Worker. The pages render as SVG in the same preview panel, and PDF export also happens in the browser.
@@ -219,6 +221,7 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
 - **Who's here** (Hocuspocus awareness, as in typewrit-old): each browser sets `user: { id, name, color }` and `file`. Avatars in the header (one per person; tooltip with their file), dots in the file tree, other people's cursors and selections with a name tag in their colour. Colours and initials from the user id (`lib/people.ts`, Carbon's avatar colours).
 - **Header tools** (`#header-tools` in `App.svelte`, filled by the project page): avatars, Download project (.zip), Share.
 - **Download project (.zip)**: `GET /api/projects/:id/zip`: every file of the document (text as UTF-8, uploads from their blobs), sorted; a project never opened gets its template. Our own small zip writer (`zip.ts`, deflate via `node:zlib`, no new dependency).
+- **First-time tips** (`Tips.svelte`, 2026-12-14): the first time someone (not a viewer) opens the editor, four cards, one after another, each beside the thing it explains with a focus-coloured ring around it: Your files (the tree), Formatting (the toolbar), Live preview (text per type), Write together (the header's Share; owners read about invite links). Skip, Next, "Start writing" on the last, Escape skips. Steps whose element is missing are left out. Small targets get the card below, big ones beside. Seen per account: `POST /api/me/tips` sets `users.tips_seen_at`, `/api/me` says `tipsSeen`. Each run sends one event: `tips.finished`, or `tips.skipped` with `{ step }` (1-based).
 - Not yet: version history, "Shared with you" grouping on the home page, profile pictures.
 
 ## Metrics and analytics (decided, from typewrit-old's "Next version")
@@ -232,7 +235,7 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
     - Sign-ups per country: a counter per country and month, incremented at sign-up. Users have no country field.
     - Given up on purpose: anything that follows one person's country over time.
   - **Storage use:** per project (the Yjs document's size in `documents` + its blobs on disk), per user (the projects they own) and in total (database and `PROJECTS_DIR`). Sampled nightly into a table (project, bytes in documents, bytes in blobs, number of files, date) so growth shows over time; the admin site shows the biggest projects and users and the total against the volume's size. Later maybe quotas (the admin site's settings).
-  - `events` (user, name, props jsonb, time) for feature usage: `POST /api/events` `{ events: [{ name, props? }] }` (1–50, names `[a-z0-9_.:-]`, props a small object) is built; **nothing sends any yet** (decide what to track once the admin site shows the basics).
+  - `events` (user, name, props jsonb, time) for feature usage: `POST /api/events` `{ events: [{ name, props? }] }` (1–50, names `[a-z0-9_.:-]`, props a small object) is built. Sent so far: `tips.finished` and `tips.skipped` `{ step }` (the first-time tips). Decide what else to track once the admin site shows the basics.
   - **Retention:** detailed rows (`presence`, `compiles`, `events`) are kept 24 months (two academic years), then deleted. Before that, a nightly job rolls them up into `daily_stats` (no user ids, kept forever): active users, sessions, new users, compiles, compile times, with **weekly and monthly** distinct counts computed while the rows still exist (daily counts don't add up). Choose the rollup's columns generously: old data only answers the questions it has columns for.
 - **As built (stage 1, `server/src/metrics.ts`, migration `0005_metrics`):** days, weeks (from Monday) and months are calendar periods in `METRICS_TIMEZONE` (server env, default `Europe/Stockholm`: the admins' time zone; UTC until migration `0007` recomputed every day).
   - Every request through `requireUser` counts the user once a day (memo in memory): a `country_seen` row per period with `sha256(salt + user id)` and `CF-IPCountry` (`XX` if missing, e.g. locally), salts in `metric_salts` with `ends_at`; `users.last_active_at` updated.
