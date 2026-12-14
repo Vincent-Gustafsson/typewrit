@@ -4,7 +4,7 @@
   import Admin from '../../admin/Admin.svelte';
 
   $effect(() => {
-    if ($me?.signedUp && !$me.admin) goto('/', { replaceState: true });
+    if ($me?.signedUp && !$me.admin) goto('/', { replace: true });
   });
 </script>
 
