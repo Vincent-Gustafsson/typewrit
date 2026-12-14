@@ -8,6 +8,7 @@ import { projectsApi } from "./projects.ts";
 import { typstApi } from "./typst.ts";
 import { invitesApi, sharingApi } from "./sharing.ts";
 import { closeStalePresence, collab } from "./collab.ts";
+import { backfillThumbnails } from "./thumbs.ts";
 import { countSignup, eventsApi, startJobs } from "./metrics.ts";
 import { adminApi } from "./admin.ts";
 import { cleanupUnfinishedSignups, meApi } from "./account.ts";
@@ -82,6 +83,7 @@ app.route("/", api);
 const server = serve({ fetch: app.fetch, port: 3000 }, (i) => console.log(`api on :${i.port}`));
 await collab.listen();
 console.log("collab on :3001");
+backfillThumbnails().catch((e) => console.error("thumbnail backfill:", e));
 console.log(`keycloak admin api: ${keycloakAdmin ? "on" : "off"}`);
 if (!oidcConfigured) console.error("OIDC_CLIENT_SECRET is not set: logging in will fail");
 

@@ -78,6 +78,20 @@
       "when": 1797266323882,
       "tag": "0010_tips_seen",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797290198443,
+      "tag": "0011_project_thumbnail",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797290448612,
+      "tag": "0012_project_excerpt",
+      "breakpoints": true
     }
   ]
 }

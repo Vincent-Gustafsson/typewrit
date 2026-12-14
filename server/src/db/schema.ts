@@ -40,6 +40,8 @@ export const projects = pgTable(
     type: text("type", { enum: PROJECT_TYPES }).notNull(),
     engine: text("engine", { enum: ["pdflatex", "xelatex", "lualatex"] }), // LaTeX only
     mainFile: text("main_file"), // not for Markdown
+    thumbAt: timestamp("thumb_at", { withTimezone: true }), // when the project's thumbnail was last made; null = none yet
+    excerpt: text("excerpt"), // Markdown: the start of the text, drawn as the thumbnail
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

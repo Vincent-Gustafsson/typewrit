@@ -8,6 +8,7 @@ import * as Y from "yjs";
 import { db } from "./db/index.ts";
 import { compiles, projects } from "./db/schema.ts";
 import { blobPath, manifestPath, pdfPath, projectDir, safePath } from "./files.ts";
+import { requestThumbnail } from "./thumbs.ts";
 
 const TIMEOUT = 20_000;
 const engines: Record<string, string> = { pdflatex: "-pdf", xelatex: "-pdfxe", lualatex: "-pdflua" };
@@ -79,6 +80,7 @@ export async function compileNow(id: string, doc: Y.Doc, notify: Notify, reason:
     if (result.ok) {
       await mkdir(dirname(pdfPath(id)), { recursive: true });
       await copyFile(join(dir, `${parse(project.mainFile).name}.pdf`), pdfPath(id));
+      requestThumbnail(id);
     }
     s.last = { version: (s.last?.version ?? 0) + 1, ok: result.ok, ...(result.ok ? {} : { log: result.log }) };
     notify({ type: "compiled", ...s.last });
