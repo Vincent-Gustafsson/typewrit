@@ -47,7 +47,7 @@ export const meApi = new Hono<{ Variables: { user: User } }>();
 meApi.get("/export", async (c) => {
   const id = c.get("user").id;
   const [account] = await sql`
-    select id, name, email, created_at, last_active_at, tos_version, tos_accepted_at from users where id = ${id}`;
+    select id, name, email, created_at, last_active_at, tos_version, tos_accepted_at, tips_seen_at from users where id = ${id}`;
   const projects = await sql`
     select p.id, p.name, p.type, p.created_at, m.role from project_members m join projects p on p.id = m.project_id
     where m.user_id = ${id} order by p.created_at`;
@@ -82,6 +82,11 @@ meApi.get("/export", async (c) => {
     for (const [path, data] of await projectEntries(p.id)) entries.push([`projects/${folder}/${path}`, data]);
   }
   return c.body(new Uint8Array(zip(entries)), 200, { "Content-Type": "application/zip", "Cache-Control": "no-store" });
+});
+
+meApi.post("/tips", async (c) => {
+  await sql`update users set tips_seen_at = coalesce(tips_seen_at, now()) where id = ${c.get("user").id}`;
+  return c.body(null, 204);
 });
 
 // The typed name must match the display name

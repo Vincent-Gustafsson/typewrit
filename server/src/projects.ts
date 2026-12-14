@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Identity, User } from "./auth.ts";
-import { FIRST_FILE, tellProject } from "./collab.ts";
+import { FIRST_FILE, storeSample, tellProject } from "./collab.ts";
 import { db } from "./db/index.ts";
 import { PROJECT_TYPES, projectMembers, projects, type ProjectType } from "./db/schema.ts";
 import { blobPath, pdfPath, projectDir, safePath } from "./files.ts";
@@ -66,6 +66,8 @@ projectsApi.post("/", async (c) => {
   const type = body.type as ProjectType;
   if (!PROJECT_TYPES.includes(type)) return c.json({ error: "type must be latex, typst or markdown" }, 400);
   const user = c.get("user");
+  const [{ owned }] = await db.select({ owned: sql<number>`count(*)::int` }).from(projectMembers)
+    .where(and(eq(projectMembers.userId, user.id), eq(projectMembers.role, "owner")));
   const p = await db.transaction(async (tx) => {
     const [p] = await tx
       .insert(projects)
@@ -74,6 +76,7 @@ projectsApi.post("/", async (c) => {
     await tx.insert(projectMembers).values({ projectId: p.id, userId: user.id, role: "owner" });
     return p;
   });
+  if (!owned) await storeSample(p.id, type);
   const { id, engine, mainFile, updatedAt } = p;
   return c.json({ id, name, type, engine, mainFile, updatedAt, role: "owner", owner: user.name, members: 1 }, 201);
 });

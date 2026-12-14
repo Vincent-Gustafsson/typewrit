@@ -147,7 +147,8 @@
       </div>
     {:else if me?.signedUp && projectId}
       {#await loadProject() then ProjectPage}
-        <ProjectPage id={projectId} {theme} user={me.user} onproject={(p) => (project = p)} />
+        <ProjectPage id={projectId} {theme} user={me.user} onproject={(p) => (project = p)}
+          showTips={!me.tipsSeen} ontipsdone={() => me?.signedUp && (me.tipsSeen = true)} />
       {/await}
     {:else if me?.signedUp}
       <Projects user={me.user} {welcome} />

@@ -71,6 +71,13 @@
       "when": 1797254576374,
       "tag": "0009_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797266323882,
+      "tag": "0010_tips_seen",
+      "breakpoints": true
     }
   ]
 }

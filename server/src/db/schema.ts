@@ -12,6 +12,7 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastActiveAt: timestamp("last_active_at", { withTimezone: true }), // updated at most once a day
   blockedAt: timestamp("blocked_at", { withTimezone: true }), // by an admin: no API, no editor
+  tipsSeenAt: timestamp("tips_seen_at", { withTimezone: true }), // the editor tips, finished or skipped
 });
 
 // A login: the browser holds a random cookie, the row its hash and Keycloak's refresh token
