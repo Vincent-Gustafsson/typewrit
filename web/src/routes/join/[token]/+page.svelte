@@ -13,7 +13,7 @@
     if (!$me?.signedUp || started) return;
     started = true;
     api<{ projectId: string }>(`/invites/${page.params.token}`, { method: 'POST' }).then(
-      ({ projectId }) => goto(`/p/${projectId}`, { replaceState: true }),
+      ({ projectId }) => goto(`/p/${projectId}`, { replace: true }),
       (e) => (error = (e as Error).message),
     );
   });

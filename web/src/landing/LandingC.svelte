@@ -14,7 +14,6 @@
 
   let { theme, onToggleTheme }: { theme: string; onToggleTheme: () => void } = $props();
   const dark = $derived(theme === 'g100');
-  let start: HTMLElement;
   let goodbye = $state(false);
   onMount(() => (goodbye = takeGoodbye()));
 </script>
@@ -24,7 +23,7 @@
     <a class="brand" href="/"><span class="logo" aria-hidden="true"><LogoGlyph /></span>typewrit</a>
     <div class="right">
       <Button kind="ghost" iconDescription={dark ? 'Light theme' : 'Dark theme'} tooltipPosition="bottom" icon={dark ? Light : Asleep} on:click={onToggleTheme} />
-      <Button kind="ghost" on:click={() => start?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Log in</Button>
+      <Button kind="ghost" href="/login">Log in</Button>
     </div>
   </nav>
 
@@ -34,7 +33,7 @@
         <InlineNotification kind="success" lowContrast title="Your account is deleted." subtitle="Everything is gone. Thanks for writing with us, and goodbye!" />
       {/if}
       <h1>Writing reports can be <span class="gradient-text">fun.</span></h1>
-      <div class="intro" bind:this={start}>
+      <div class="intro">
         <p class="pitch">An editor for university reports. Write LaTeX, Typst or Markdown in your browser, see the result as you type, and write it together with your lab partners.</p>
         <Providers kind="tertiary" stacked page="c" />
         <p class="fine">Free, no password needed. <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
