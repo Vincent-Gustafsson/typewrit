@@ -7,6 +7,9 @@ images:
   server: ghcr.io/vincent-gustafsson/typewrit-server
   web: ghcr.io/vincent-gustafsson/typewrit-web
 
+appUrl: https://typewrit.app
+
+# Login client; its secret is read from the Secret typewrit-keycloak (key OIDC_CLIENT_SECRET)
 oidc:
   issuer: https://auth.typewrit.app/realms/typewrit
   jwksUrl: https://auth.typewrit.app/realms/typewrit/protocol/openid-connect/certs

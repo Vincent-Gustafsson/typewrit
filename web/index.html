@@ -11,7 +11,7 @@
         var m = document.cookie.match(/(?:^|; )typewrit-theme=(g10|g100)(?:;|$)/);
         var dark = m ? m[1] === 'g100' : matchMedia('(prefers-color-scheme: dark)').matches;
         document.documentElement.setAttribute('theme', dark ? 'g100' : 'g10');
-        if (location.pathname === '/callback' && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('curtain');
+        if (/(?:^|; )typewrit-just-in=1(?:;|$)/.test(document.cookie) && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('curtain');
       })();
     </script>
     <style>

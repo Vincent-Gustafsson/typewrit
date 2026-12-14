@@ -30,6 +30,10 @@ spec:
             - { name: OIDC_ISSUER, value: {{ .Values.oidc.issuer | quote }} }
             - { name: OIDC_JWKS_URL, value: {{ .Values.oidc.jwksUrl | quote }} }
             - { name: OIDC_CLIENT_ID, value: {{ .Values.oidc.clientId | quote }} }
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: { name: {{ .Release.Name }}-keycloak, key: OIDC_CLIENT_SECRET, optional: true }
+            - { name: APP_URL, value: {{ .Values.appUrl | quote }} }
             - { name: DEV_LOGIN, value: {{ .Values.devLogin | quote }} }
             - { name: PROJECTS_DIR, value: /data/projects }
             - { name: KEYCLOAK_URL, value: {{ .Values.keycloak.url | quote }} }

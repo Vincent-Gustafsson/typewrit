@@ -14,7 +14,21 @@ export const users = pgTable("users", {
   blockedAt: timestamp("blocked_at", { withTimezone: true }), // by an admin: no API, no editor
 });
 
-export const PROJECT_TYPES = ["latex", "typst", "markdown"] as const;
+// A login: the browser holds a random cookie, the row its hash and Keycloak's refresh token
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(), // sha256 of the cookie, base64url
+    userId: text("user_id").notNull(), // Keycloak sub; no foreign key, sign-up comes later
+    refreshToken: text("refresh_token").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    refreshedAt: timestamp("refreshed_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
+export const PROJECT_TYPES =["latex", "typst", "markdown"] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];
 
 export const projects = pgTable(

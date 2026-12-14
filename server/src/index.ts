@@ -3,7 +3,7 @@ import { serve } from "@hono/node-server";
 import { db, migrateDb, sql } from "./db/index.ts";
 import { eq } from "drizzle-orm";
 import { users } from "./db/schema.ts";
-import { TOS_VERSION, authenticated, findUser, requireUser, type Identity } from "./auth.ts";
+import { TOS_VERSION, authApi, authenticated, cleanupSessions, findUser, oidcConfigured, requireUser, sameOrigin, type Identity } from "./auth.ts";
 import { projectsApi } from "./projects.ts";
 import { typstApi } from "./typst.ts";
 import { invitesApi, sharingApi } from "./sharing.ts";
@@ -15,7 +15,7 @@ import { keycloakAdmin } from "./keycloak.ts";
 
 await migrateDb();
 await closeStalePresence();
-startJobs([cleanupUnfinishedSignups]);
+startJobs([cleanupUnfinishedSignups, cleanupSessions]);
 
 const app = new Hono();
 
@@ -24,8 +24,6 @@ app.get("/healthz", (c) => c.text("ok"));
 // Public configuration for the browser
 app.get("/api/config", (c) =>
   c.json({
-    issuer: (process.env.OIDC_ISSUER ?? "").split(",")[0].trim(),
-    clientId: process.env.OIDC_CLIENT_ID,
     devLogin: process.env.DEV_LOGIN === "true",
     umami: process.env.UMAMI_URL && process.env.UMAMI_WEBSITE_ID ? { url: process.env.UMAMI_URL, websiteId: process.env.UMAMI_WEBSITE_ID } : null,
   }),
@@ -39,6 +37,9 @@ app.get("/readyz", async (c) => {
     return c.text("database unreachable", 503);
   }
 });
+
+app.use("/api/*", sameOrigin);
+app.route("/api/auth", authApi);
 
 const api = new Hono<{ Variables: { identity: Identity } }>().basePath("/api");
 api.use("*", authenticated);
@@ -82,6 +83,7 @@ const server = serve({ fetch: app.fetch, port: 3000 }, (i) => console.log(`api o
 await collab.listen();
 console.log("collab on :3001");
 console.log(`keycloak admin api: ${keycloakAdmin ? "on" : "off"}`);
+if (!oidcConfigured) console.error("OIDC_CLIENT_SECRET is not set: logging in will fail");
 
 process.on("SIGTERM", () => {
   server.close(async () => {
