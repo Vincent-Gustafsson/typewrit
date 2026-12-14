@@ -16,6 +16,28 @@ An Overleaf-style editor for short university reports, for me and possibly class
 - Commit only when asked. Keep this file up to date.
 - The user wants to approve the work **stage by stage** (not every edit): finish a stage, report, wait.
 
+## ⚠️ URGENT: do this first
+
+- **TOP PRIORITY, before everything else: the LaTeX preview shows no PDF.** Compiling works: Download PDF and Print give the correct PDF, so the server, `GET /api/projects/:id/pdf` and the file are fine. The fault is in drawing it in the preview pane (`project/PdfView.svelte`, `pdfjs-dist`, or how the `compiled` message triggers the fetch and render). Remove this item as soon as it's fixed.
+- **High priority: a landing page.** Logged-out visitors currently land straight on the login page. Needs a real landing page that explains what typewrit is (LaTeX, Typst, Markdown, live preview, collaboration) with the motto "Writing reports can be fun" and a clear way to log in / start. Same design language as the login page (its hero, the demo card). Idea: an animated collaboration example, e.g. the demo card with a second, scripted cursor (name tag in its colour, as in the editor) typing alongside, and the preview updating. Decide with the user: the route (`/` for logged-out visitors vs `/login` separate), and which anonymous Umami events it sends (e.g. the call-to-action button). Report the plan before building. Remove this item once done.
+- **High priority: stay logged in after closing the page, by moving auth to HttpOnly cookies (BFF).** Decided 2026-12-14 instead of the one-line `localStorage` fix.
+  - **The bug:** `lib/auth.ts`'s `UserManager` has no `userStore`, so `oidc-client-ts` keeps the user and refresh token in `sessionStorage`, which is per tab: closing the tab or opening a new one shows the login page. Keycloak's session cookie logs you straight back in, but it costs a click every time.
+  - **The plan:** the server does the OAuth login as a confidential client and keeps the tokens; the browser only gets an HttpOnly, `Secure`, `SameSite=Lax` session cookie. Tokens are never reachable from JavaScript (the OAuth browser-based-apps BCP's recommendation). Fits well: app, `/api` and `/collab` share one origin, so no cross-site cookies. XSS can still act as the user while the page is open, but can't steal a token.
+  - **Server:**
+    - `server/src/auth.ts`: new `/api/auth/login?provider=<google|github|facebook|dev>` (PKCE + state, `kc_idp_hint`, return path kept like today's invite-link round trip), `/api/auth/callback` (code exchange with plain `fetch` + the existing `jose`; no new dependency needed), `/api/auth/logout` (ends the Keycloak session too). Cookies with Hono's built-in cookie helper.
+    - Sessions: a `sessions` table (id, user, refresh token, expiry; migration) or an encrypted cookie holding the tokens. Choose with the user. Refresh happens on the server.
+    - `requireUser` / `authenticated` read the session cookie instead of `Bearer`; the `Bearer`-vs-ID-token checks go away.
+    - `collab.ts`: Hocuspocus authenticates the WebSocket from the cookie on the upgrade request.
+    - CSRF: `SameSite=Lax` plus an `Origin` check on state-changing routes.
+  - **Web:** `oidc-client-ts`, the token part of `lib/auth.ts` and `getToken()` go; `api.ts`'s `fetch` sends the cookie by itself. `Login.svelte`'s buttons become links to `/api/auth/login?provider=…`, `App.svelte` loses the `/callback` route, `/api/config` no longer needs the issuer for the browser. `typst.ts` / `typst.worker.ts` and `Project.svelte` stop passing tokens. Markdown images and the PDF can become plain `<img src>` / URLs instead of token fetches into blob URLs.
+  - **Keycloak:** `typewrit-web` becomes confidential (client secret) with redirect `…/api/auth/callback`: in `keycloak/import/typewrit-realm.json` and by hand in the production realm; its secret becomes one more Secret from the cluster owner (`deploy/README.md`, the chart's env). Raise "SSO Session Idle" / "SSO Session Max" (Keycloak defaults 30 min / 10 h; e.g. 14 days idle, 30–90 days max), since they cap how long a login lasts; the user has realm admin.
+  - **Size:** about one stage (roughly a day). Re-test the whole login flow (dev provider script, sign-up, invite links, logout, account deletion), then update "Auth" below. Remove this item once done.
+- **Deleting a user from the admin dashboard doesn't delete them in Keycloak** (production), even though the Secret `typewrit-keycloak` (client secret of `typewrit-server`) should be set up. Find out why and fix it before any other work. **Remove this item as soon as it's fixed.**
+- **New project has no "Create project" button:** the only way to create is pressing Enter in the name field. Add a visible button. While there, change the name field's placeholder ("Name it, e.g. Lab 2: Step response" in `home/Projects.svelte`) to something more general (the login demo card in `login/SkewedApp.svelte` uses the same title; it can stay). Remove this item once done.
+- **Remove the main file from Markdown projects** (decided). The preview already shows the open `.md` file; there's no PDF or "finished document" to build. So: no "Set as main file" for Markdown, `main_file` null for `markdown` (like `engine`, with a check constraint and a migration for existing projects), and the preview, when no `.md` file is open, falls back to e.g. the last `.md` file shown. Update "Projects" and "Editor" below. Remove this item once done.
+- **PDF colour inversion ("dumb dark mode")** for the preview: a toggle in the preview toolbar that inverts the rendered pages, e.g. CSS `filter: invert(1) hue-rotate(180deg)` on the pages (keeps hues roughly right; images get inverted too, accepted). For LaTeX (`PdfView.svelte`) and Typst (`TypstView.svelte`); on screen only, never Download PDF or Print. Remembered like the other preview settings. Remove this item once done.
+- **Lowest priority of these:** the editor's formatting toolbar (`project/EditorToolbar.svelte`) has too much space between buttons. Make the row tighter but keep the 18 px icons: e.g. 32×32 buttons instead of the shared 40×40 `.pane-bar` ones, separators with 4 px margins instead of 8, and update `BUTTON` / `SEP` in `fit()` to match (or buttons overflow into "…" too early). Only this toolbar; the rest of the pane bars stay 40 px. Remove this item once done.
+
 ## Status
 
 - ✅ Repo skeleton: production Dockerfiles, `compose.yaml` for dev.
@@ -33,6 +55,8 @@ An Overleaf-style editor for short university reports, for me and possibly class
 - **Next:** Umami goes live once the friend's part exists (built and tested locally, off in the chart: "Metrics and analytics" below), then the privacy policy and terms.
 
 **Roadmap, maybe later:** an "Export to PDF / Word" for Markdown through Pandoc on the server (or Typst with [cmarker](https://typst.app/universe/package/cmarker) + mitex, browser-side, needs Typst 0.15).
+
+- Redesign the admin dashboard (`/admin`) without Carbon and Carbon Charts, more in the style of Umami.
 
 ✅ **Deployment (CI/CD):** live at https://typewrit.app on the friend's cluster since 2026-12-13. Pushing to `main` builds the changed images and Argo CD deploys them (see "Deployment" below and `deploy/README.md`). Umami joins in its own stage (its database from the cluster owner).
 
