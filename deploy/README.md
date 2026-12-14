@@ -15,10 +15,10 @@ git push (main) ──► GitHub Actions: build the changed images ──► ghc
   - Service `typewrit-server` (port names `api` → 3000, `collab` → 3001)
   - PersistentVolumeClaim `typewrit-projects` (20Gi, mounted at `/data/projects` = `PROJECTS_DIR`)
   - Deployment `typewrit-web` (nginx on 8080) and Service `typewrit-web` (port name `http` → 8080)
+  - Only with `umami.enabled: true`: Deployment `typewrit-umami` (Umami, probes `/api/heartbeat`) and Service `typewrit-umami` (port name `http` → 3000). It reads `DATABASE_URL` and `APP_SECRET` from the Secret `typewrit-umami` (see below); the chart creates no Secret.
 - **Allowed kinds only:** Deployment, Service, PersistentVolumeClaim (and ConfigMap / SealedSecret if ever needed). The chart has no Ingress, Postgres Cluster, ServiceAccount or Secret. Don't add other kinds without checking with the cluster owner.
-- Resources (all containers set requests and a memory limit): server 250m CPU / 512Mi requests, 2Gi memory limit; web 10m / 32Mi, 128Mi limit. Total requests 260m CPU and 544Mi memory, limits 2176Mi memory; 2 pods; 20Gi storage. This fits the namespace quota (CPU requests 2, memory requests 2Gi, memory limits 4Gi, storage 30Gi including the 5Gi database, 20 pods).
+- Resources (all containers set requests and a memory limit): server 250m CPU / 512Mi requests, 2Gi memory limit; web 10m / 32Mi, 128Mi limit; Umami 50m / 256Mi, 512Mi limit. Total requests 310m CPU and 800Mi memory, limits 2688Mi memory; 3 pods; 20Gi storage. This fits the namespace quota (CPU requests 2, memory requests 2Gi, memory limits 4Gi, storage 30Gi including the 5Gi database, 20 pods).
 - `.github/workflows/build.yaml`: CI. On push to `main` it builds only the images whose folder changed (the server image is ~9 GB because of TeX Live) and commits the new tags (`serverTag`, `webTag`) to `deploy/chart/typewrit/values.yaml`. Pull before pushing after a build.
-- `keycloak/production/typewrit-realm.json`: the realm definition (see "Keycloak" below). Reference only, not applied by the chart.
 - `deploy/argocd/typewrit.yaml`: an Argo CD Application for a cluster you own completely. **Not used on the friend's cluster**: he manages his own Application (path `deploy/chart/typewrit`, release name `typewrit`), the database and the Ingress.
 
 ## What the cluster owner provides
@@ -26,22 +26,33 @@ git push (main) ──► GitHub Actions: build the changed images ──► ghc
 - **PostgreSQL** (CloudNativePG): Cluster `typewrit-db`, database and owner `typewrit`. The server reads the key `uri` of the generated Secret `typewrit-db-app` as `DATABASE_URL`. Migrations run when the server starts.
 - **Ingress** for host `typewrit.app` on a dedicated Traefik entrypoint (Cloudflare Tunnel in front, TLS terminated there): `/api` → Service `typewrit-server` port `api`; `/collab` (WebSocket) → `typewrit-server` port `collab`; `/` → `typewrit-web` port `http`.
 - **Keycloak** at `https://auth.typewrit.app`, realm `typewrit` (issuer `https://auth.typewrit.app/realms/typewrit`).
+- **Umami** (visit analytics, at `https://umami.typewrit.app`), before `umami.enabled` is set to `true`:
+  - A database role `umami` and a database `umami` owned by it, in `typewrit-db`.
+  - The Secret `typewrit-umami` with the keys `DATABASE_URL` (`postgresql://umami:<password>@typewrit-db-rw:5432/umami`; the password must be URL-safe) and `APP_SECRET` (a long random string). The repo never sees the values.
+  - An Ingress for host `umami.typewrit.app`: `/` → Service `typewrit-umami` port `http`.
 - Argo CD with a project that allows the kinds above.
 
 If the chart's names (Services, port names, PVC, the Secret it reads) ever change, tell the cluster owner: his Ingress and database depend on them.
 
 ## Keycloak realm
 
-The realm already exists on his cluster; **do not create or replace it**, and don't re-import `keycloak/production/typewrit-realm.json` over it. Keycloak's partial import doesn't carry realm settings or authentication flows, so check these by hand in the existing realm:
+The realm exists on his cluster and is set up by hand in the admin console; **do not create, replace or import over it**. What it must contain (the dev realm `keycloak/import/typewrit-realm.json` has the same setup for local use):
 
 - Realm settings: registration off, password reset off, remember me off, login with email off, duplicate emails **allowed**, `VERIFY_PROFILE` required action disabled (otherwise users without a last name get a Keycloak form).
 - Authentication flow `first login silent`: one execution, `idp-create-user-if-unique`, REQUIRED. Every identity provider uses it as its first broker login flow (first login creates the user and asks nothing; never links to an existing user).
-- Identity providers `google`, `github`, `facebook` (aliases exactly these; the app sends `kc_idp_hint=<alias>`). Their client ids and secrets are placeholders in the file (`${GOOGLE_CLIENT_ID:unset}`…) and are only filled from Keycloak's environment: set the real values in the admin console. Each provider's OAuth app gets the callback `https://auth.typewrit.app/realms/typewrit/broker/<alias>/endpoint`.
+- Identity providers `google`, `github` and later `facebook` (aliases exactly these; the app sends `kc_idp_hint=<alias>`), with their client ids and secrets. Each provider's OAuth app gets the callback `https://auth.typewrit.app/realms/typewrit/broker/<alias>/endpoint`.
 - Username mappers (`oidc-username-idp-mapper`, IMPORT): `${ALIAS}.${CLAIM.sub}` for google, `${ALIAS}.${CLAIM.id}` for github and facebook (confirmed in production for google and github; facebook untested).
 - Client `typewrit-web`: public, PKCE S256, redirect URIs and post-logout redirect URIs `https://typewrit.app/*`, web origins `+`.
+- Realm role `typewrit-admin`: whoever has it gets the admin site (`/admin`). Given by hand to the admins' own login accounts (e.g. `github.<number>`).
 - Keycloak must see the public host and scheme (`KC_HOSTNAME=https://auth.typewrit.app`, or Traefik trusting the tunnel's `X-Forwarded-*` headers).
 
 The server's OIDC settings are chart values (`oidc.issuer`, `oidc.jwksUrl`, `oidc.clientId`); `DEV_LOGIN` is `false`.
+
+## Turning on Umami (once the cluster owner's part exists)
+
+1. Set `umami.enabled: true` in `values.yaml` and push. Argo starts Umami; it creates its tables at first start.
+2. Log in at `https://umami.typewrit.app` with `admin` / `umami` and **change the password right away**.
+3. Settings → Websites → Add website `typewrit.app`; copy its website id into `umami.websiteId` and push. The server then tells browsers to load Umami's script, and visits are counted (by route, cookieless, never with Do Not Track on).
 
 ## Once: GitHub (the repo owner)
 
@@ -52,9 +63,9 @@ The server's OIDC settings are chart values (`oidc.issuer`, `oidc.jwksUrl`, `oid
 
 ```sh
 docker run --rm -v "$PWD/deploy/chart:/c" -w /c alpine/helm:3 lint typewrit
-docker run --rm -v "$PWD/deploy/chart:/c" -w /c alpine/helm:3 template typewrit typewrit
+docker run --rm -v "$PWD/deploy/chart:/c" -w /c alpine/helm:3 template typewrit typewrit --set umami.enabled=true
 ```
 
 The render must contain only Deployment, Service and PersistentVolumeClaim.
 
-No secrets are needed in this repo today. If one is ever needed, ask the cluster owner how to seal it (SealedSecret); never commit it in plain text.
+The repo holds no secrets, not even sealed ones: the cluster owner creates the Secrets the chart reads (`typewrit-db-app` via CNPG, `typewrit-umami`). Never commit one in plain text.

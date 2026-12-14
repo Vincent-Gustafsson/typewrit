@@ -1,0 +1,2 @@
+CREATE USER umami WITH PASSWORD 'umami';
+CREATE DATABASE umami OWNER umami;
