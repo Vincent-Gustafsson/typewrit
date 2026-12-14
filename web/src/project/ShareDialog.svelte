@@ -56,7 +56,7 @@
   {#if owner}
     <section class="links">
       <h3>Invite links</h3>
-      <p class="hint">Anyone with a link can join after logging in. Send it to your lab partners.</p>
+      <p class="hint">Anyone with a link can join after logging in. Send it to the people you write with.</p>
       {#each linkRoles as r}
         {@const invite = invites.find((i) => i.role === r)}
         <div class="link-row">

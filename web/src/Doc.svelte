@@ -1,9 +1,32 @@
 <script lang="ts">
-  export let title: string;
+  import type { Snippet } from 'svelte';
+  import { legal } from './lib/legal';
+
+  let { title, children }: { title: string; children: Snippet } = $props();
 </script>
 
-<div class="narrow-page">
+<svelte:head><title>{title} · typewrit</title></svelte:head>
+
+<article class="doc">
   <h1>{title}</h1>
-  <p class="sub">Not written yet. It will be here before typewrit opens to anyone else.</p>
-  <a href="/">Back to typewrit</a>
-</div>
+  <p class="updated">Last updated {legal.updated}</p>
+  {@render children()}
+  <p class="back"><a href="/">Back to typewrit</a></p>
+</article>
+
+<style>
+  .doc { max-width: 720px; margin: 0 auto; padding: 64px 24px 96px; color: var(--cds-text-primary); }
+  h1 { font-size: 40px; font-weight: 300; line-height: 48px; }
+  .updated { margin-top: 8px; font-size: 14px; color: var(--cds-text-secondary); }
+  .doc :global(h2) { scroll-margin-top: 72px; margin-top: 48px; font-size: 20px; font-weight: 600; line-height: 28px; }
+  .doc :global(p), .doc :global(li) { margin-top: 12px; font-size: 16px; line-height: 1.6; }
+  .doc :global(ul) { margin-top: 4px; padding-left: 20px; list-style: disc; }
+  .doc :global(li) { margin-top: 6px; }
+  .doc :global(.lead) { margin-top: 24px; font-size: 18px; color: var(--cds-text-secondary); }
+  .doc :global(a) { color: var(--cds-link-primary); }
+  .doc :global(table) { width: 100%; margin-top: 16px; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  .doc :global(th), .doc :global(td) { padding: 10px 12px 10px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--cds-border-subtle-01); }
+  .doc :global(th) { font-weight: 600; }
+  .doc :global(code) { font-family: 'IBM Plex Mono', monospace; font-size: 0.9em; }
+  .back { margin-top: 56px; }
+</style>

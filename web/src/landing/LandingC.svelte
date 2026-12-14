@@ -7,6 +7,7 @@
   import { onMount } from 'svelte';
   import { InlineNotification } from 'carbon-components-svelte';
   import { takeGoodbye } from '../lib/auth';
+  import Footer from '../Footer.svelte';
   import Providers from './Providers.svelte';
   import TypingExample from './TypingExample.svelte';
   import TwoCursors from './TwoCursors.svelte';
@@ -34,7 +35,7 @@
       {/if}
       <h1>Writing reports can be <span class="gradient-text">fun.</span></h1>
       <div class="intro">
-        <p class="pitch">An editor for university reports. Write LaTeX, Typst or Markdown in your browser, see the result as you type, and write it together with your lab partners.</p>
+        <p class="pitch">An editor for reports and papers. Write LaTeX, Typst or Markdown in your browser, see the result as you type, and write it together with your co-authors.</p>
         <Providers kind="tertiary" stacked page="c" />
         <p class="fine">Free, no password needed. <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
       </div>
@@ -52,7 +53,7 @@
     <section class="row">
       <div class="text">
         <p class="num">02</p>
-        <h2>Bring your<br />lab partners.</h2>
+        <h2>Bring your<br />co-authors.</h2>
         <p>Share a link and write the same file at the same time, as editors or just reading along. You see each other's cursors, and nothing gets overwritten.</p>
       </div>
       <TwoCursors />
@@ -65,9 +66,9 @@
         <p>Pick one when you start a project. The editor, the preview and sharing work the same for all three.</p>
       </div>
       <dl class="formats">
-        <div><dt>LaTeX</dt><dd>The classic, and your department's template. Compiled on our server into a PDF.</dd></div>
+        <div><dt>LaTeX</dt><dd>The classic, and what most templates come in. Compiled on our server into a PDF.</dd></div>
         <div><dt>Typst</dt><dd>LaTeX quality with a source you can read. Compiled right in your browser.</dd></div>
-        <div><dt>Markdown</dt><dd>For lab journals, notes and quick write-ups. The preview is a web page.</dd></div>
+        <div><dt>Markdown</dt><dd>For notes, journals and quick write-ups. The preview is a web page.</dd></div>
       </dl>
     </section>
 
@@ -90,12 +91,13 @@
     </section>
   </main>
 
-  <footer><a href="/terms">Terms of Service</a> · <a href="/privacy">Privacy Policy</a></footer>
+  <Footer />
 </div>
 
 <style>
   .landing { min-height: 100vh; background: var(--cds-background); color: var(--cds-text-primary); }
-  nav, main, footer { max-width: 1280px; margin: 0 auto; padding-left: 48px; padding-right: 48px; }
+  nav, main { max-width: 1280px; margin: 0 auto; padding-left: 48px; padding-right: 48px; }
+  main { min-height: calc(100vh - 72px); }
   nav { display: flex; align-items: center; justify-content: space-between; height: 72px; padding-right: 32px; }
   .brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; color: inherit; text-decoration: none; }
   .right { display: flex; align-items: center; gap: 4px; }
@@ -108,7 +110,7 @@
   h1 { font-size: clamp(48px, 7.4vw, 96px); font-weight: 300; line-height: 1; letter-spacing: -.035em; }
   .pitch { margin-bottom: 28px; font-size: 18px; line-height: 1.55; color: var(--cds-text-secondary); }
   .fine { margin-top: 12px; font-size: 12px; color: var(--cds-text-secondary); }
-  .fine a, footer a { color: inherit; }
+  .fine a { color: inherit; }
 
   .row {
     display: grid; grid-template-columns: 1fr 1.3fr; gap: 64px; align-items: start;
@@ -126,10 +128,8 @@
   .end { display: flex; flex-direction: column; align-items: flex-start; gap: 36px; padding: 120px 0 96px; }
   .end h2 { font-size: clamp(40px, 5.6vw, 72px); letter-spacing: -.03em; }
 
-  footer { padding-top: 24px; padding-bottom: 40px; font-size: 12px; color: var(--cds-text-secondary); border-top: 1px solid var(--cds-border-subtle-01); }
-
   @media (max-width: 900px) {
-    nav, main, footer { padding-left: 20px; padding-right: 20px; }
+    nav, main { padding-left: 20px; padding-right: 20px; }
     nav { padding-right: 8px; }
     .hero, .row { grid-template-columns: 1fr; gap: 32px; }
     .hero { padding: 56px 0; }
