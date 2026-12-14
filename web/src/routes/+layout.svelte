@@ -19,6 +19,7 @@
   import Login from '../login/Login.svelte';
   import Signup from '../login/Signup.svelte';
   import Account from '../Account.svelte';
+  import Loading from '../project/Loading.svelte';
   import LogoGlyph from '../lib/LogoGlyph.svelte';
 
   let { children }: { children: Snippet } = $props();
@@ -140,6 +141,8 @@
 {:else if $me && !$me.signedUp}
   <Signup theme={$theme} onToggleTheme={toggleTheme} suggestedName={$me.suggestedName} tosVersion={$me.tosVersion}
     onDone={(m) => { welcome.set(true); me.set(m); }} />
+{:else if status === 'loading' && routeId === '/p/[id]'}
+  <Loading text="Opening your project…" />
 {:else if status !== 'loading' || slow}
   {@render shell()}
 {/if}
