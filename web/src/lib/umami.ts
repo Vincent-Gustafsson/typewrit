@@ -1,3 +1,4 @@
+import { get } from 'svelte/store';
 import { config } from './auth';
 
 // Visit analytics with our own Umami: anonymous, no cookies, nothing sent with Do Not Track on.
@@ -22,15 +23,29 @@ function load(url: string, websiteId: string) {
   return loaded;
 }
 
-const referrer = (() => {
+// Only the first page of a visit has an outside referrer
+function takeReferrer() {
   try { return document.referrer && new URL(document.referrer).origin !== location.origin ? document.referrer : ''; }
   catch { return ''; }
-})();
+}
+let referrer: string | undefined;
 
 let last = '';
 export async function trackPage(route: string) {
-  if (!config.umami || route === last) return;
+  const umami = get(config).umami;
+  if (!umami || route === last) return;
   last = route;
-  await load(config.umami.url, config.umami.websiteId);
-  window.umami?.track((props) => ({ ...props, url: route, title: `typewrit ${route}`, referrer }));
+  await load(umami.url, umami.websiteId);
+  referrer ??= takeReferrer();
+  const sent = referrer;
+  referrer = '';
+  window.umami?.track((props) => ({ ...props, url: route, title: `typewrit ${route}`, referrer: sent }));
+}
+
+/** An anonymous event, e.g. a call-to-action click; never with ids */
+export async function trackEvent(name: string, data?: Record<string, string>) {
+  const umami = get(config).umami;
+  if (!umami) return;
+  await load(umami.url, umami.websiteId);
+  window.umami?.track((props) => ({ ...props, url: last || props.url, name, data }));
 }

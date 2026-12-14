@@ -3,7 +3,9 @@
   import Download from 'carbon-icons-svelte/lib/Download.svelte';
   import { preview } from '../lib/latex-lite';
 
-  let { theme }: { theme: string } = $props();
+  import type { Peer } from './peer';
+
+  let { theme, peer, large = false }: { theme: string; peer?: Peer; large?: boolean } = $props();
 
   // Monaco is a big download: load it after the page, keep the card hidden until it has drawn
   const MiniEditor = import('./MiniEditor.svelte').then((m) => m.default);
@@ -39,9 +41,17 @@ motor with $\omega_c = 12$ rad/s.
   }
 </script>
 
-<div class="scene" class:ready>
+<div class="scene" class:ready class:large>
   <div class="app">
-    <div class="bar left"><span class="name">main.tex</span></div>
+    <div class="bar left">
+      <span class="name">main.tex</span>
+      {#if peer}
+        <span class="people" aria-label={`You and ${peer.name}`}>
+          <span class="avatar" style:background={peer.color} title={peer.name}>{peer.name[0]}</span>
+          <span class="avatar you" title="You">Y</span>
+        </span>
+      {/if}
+    </div>
     <div class="bar">
       <span class="name">main.pdf</span>
       <span class="tools">
@@ -52,7 +62,7 @@ motor with $\omega_c = 12$ rad/s.
 
     <div class="editor">
       {#await MiniEditor then Editor}
-        <Editor value={source} {theme} onchange={(v) => (source = v)} onready={() => (ready = true)} />
+        <Editor value={source} {theme} {peer} fontSize={large ? 13 : 11} onchange={(v) => (source = v)} onready={() => (ready = true)} />
       {/await}
     </div>
 
@@ -83,6 +93,13 @@ motor with $\omega_c = 12$ rad/s.
   }
   .bar.left { border-right: 1px solid var(--divider); }
   .name { font-size: 12px; color: var(--cds-text-secondary); }
+  .people { display: flex; margin-right: 12px; }
+  .avatar {
+    display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+    font-size: 11px; font-weight: 600; color: #fff; box-shadow: 0 0 0 2px var(--cds-layer-01);
+  }
+  .avatar + .avatar { margin-left: -4px; }
+  .avatar.you { background: #0f62fe; }
   .tools { display: flex; align-items: center; height: 100%; }
   .icon {
     all: unset; display: grid; place-items: center; width: 40px; height: 39px; cursor: pointer;
@@ -103,14 +120,24 @@ motor with $\omega_c = 12$ rad/s.
     padding: 4px 0; background: var(--pdf-bg);
   }
   .page {
-    --z: .85;
-    position: relative; flex: none; width: 196px; height: 260px; overflow: hidden;
-    padding: calc(30px * var(--z)) calc(28px * var(--z));
+    --z: .85px;
+    position: relative; flex: none; width: calc(230 * var(--z)); height: calc(306 * var(--z)); overflow: hidden;
+    padding: calc(30 * var(--z)) calc(28 * var(--z));
     background: #fff; color: #161616; box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
-    font: calc(7.5px * var(--z)) / 1.45 "STIX Two Text", Georgia, serif; text-align: justify;
+    font: calc(7.5 * var(--z)) / 1.45 "STIX Two Text", Georgia, serif; text-align: justify;
     transform-origin: top center; transition: opacity .2s;
   }
   .dim { opacity: .45; }
+
+  .scene.large { height: 100%; }
+  .large .app { grid-template-columns: 1fr 1fr; grid-template-rows: 44px minmax(0, 1fr); width: min(1040px, 100%); height: 100%; }
+  .large .app:hover { transform: translateY(-4px); }
+  .large .bar { padding-left: 20px; }
+  .large .name { font-size: 13px; }
+  .large .icon, .large .recompile { height: 43px; }
+  .large .recompile { font-size: 13px; padding: 0 16px; }
+  .large .viewer { padding: 16px 0; container-type: size; }
+  .large .page { --z: min(calc((100cqh - 32px) / 306), 1.6px); }
   .page :global(*) { font: inherit; }
   .page :global(h1) { font-size: 1.8em; text-align: center; margin: .3em 0; line-height: 1.2; }
   .page :global(.author) { text-align: center; text-indent: 0; margin-bottom: 1.4em; }

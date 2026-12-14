@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "check": "svelte-check --threshold error"
+    "check": "svelte-kit sync && svelte-check --threshold error"
   },
   "dependencies": {
     "@carbon/charts-svelte": "^1.22.18",
@@ -28,6 +28,8 @@
     "yjs": "^13.6.33"
   },
   "devDependencies": {
+    "@sveltejs/adapter-static": "^4.0.1",
+    "@sveltejs/kit": "^3.5.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tsconfig/svelte": "^5.0.9",
     "@types/markdown-it": "^14.2.0",
