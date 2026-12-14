@@ -1,5 +1,5 @@
-// Keycloak's admin API, as the client typewrit-server (service account with realm-management manage-users and view-users).
-// Without KEYCLOAK_URL and KEYCLOAK_CLIENT_SECRET it's off: deleting an account then leaves the Keycloak user.
+// Keycloak admin API through the typewrit-server service account.
+// Disabled without KEYCLOAK_URL and KEYCLOAK_CLIENT_SECRET.
 
 const base = process.env.KEYCLOAK_URL?.replace(/\/$/, "");
 const realm = process.env.KEYCLOAK_REALM ?? "typewrit";
@@ -27,7 +27,7 @@ async function call(method: string, path: string) {
   return res;
 }
 
-/** Deletes the Keycloak user (our user id is their id); true if it's gone, false if Keycloak admin is off */
+/** Deletes the Keycloak user with this id; false if the admin API is disabled */
 export async function deleteKeycloakUser(id: string) {
   if (!keycloakAdmin) return false;
   await call("DELETE", `/users/${encodeURIComponent(id)}`);
@@ -36,7 +36,7 @@ export async function deleteKeycloakUser(id: string) {
 
 export type KeycloakUser = { id: string; username: string; createdTimestamp: number };
 
-/** Every user who came through a provider (google.…, github.…, facebook.…, dev.…), page by page */
+/** Users created through an identity provider */
 export async function providerUsers() {
   const all: KeycloakUser[] = [];
   for (let first = 0; ; first += 100) {

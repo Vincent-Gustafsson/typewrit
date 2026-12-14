@@ -1,4 +1,4 @@
-# The server compiles LaTeX itself: full TeX Live with Node 24 copied in
+# Full TeX Live with Node 24
 FROM node:24-slim AS node
 FROM texlive/texlive:latest
 COPY --from=node /usr/local/bin/node /usr/local/bin/node

@@ -43,7 +43,7 @@ Writing reports can be fun. Start typing, and the preview follows.
 };
 
 type Context = { user: User; presenceId?: number };
-const latexDocs = new Set<string>(); // the open documents that compile on the server
+const latexDocs = new Set<string>(); // open LaTeX documents
 
 export const collab = new Server<Context>({
   port: 3001,
@@ -101,7 +101,6 @@ export const collab = new Server<Context>({
     if (latexDocs.has(documentName)) scheduleCompile(documentName, document, notifyAll(document), (context as Context | undefined)?.user?.id);
   },
 
-  // The Recompile button
   async onStateless({ payload, document, documentName, connection }) {
     const msg = (() => { try { return JSON.parse(payload); } catch { return null; } })();
     if (msg?.type === "compile" && latexDocs.has(documentName))
@@ -116,7 +115,7 @@ export const collab = new Server<Context>({
 const notifyAll = (document: { broadcastStateless(msg: string): void }) => (msg: CompileMessage) =>
   document.broadcastStateless(JSON.stringify(msg));
 
-// Connections that were open when the server last stopped
+// Presence rows left open by the previous process
 export const closeStalePresence = () => db.update(presence).set({ disconnectedAt: sql`now()` }).where(isNull(presence.disconnectedAt));
 
 /** The project's files: from the open document, else from the database */
@@ -134,7 +133,7 @@ export async function projectFiles(projectId: string) {
   return [...doc.getMap<Y.Text | { blob: string; size: number }>("files").entries()];
 }
 
-/** A member's role changed (read-only follows at once) or they were removed (their connections close) */
+/** Applies a role change to open connections, or closes them if the member was removed */
 export function memberChanged(projectId: string, userId: string, role: string | null) {
   for (const connection of collab.hocuspocus.documents.get(projectId)?.getConnections() ?? []) {
     if ((connection.context as Context).user.id !== userId) continue;
@@ -173,7 +172,7 @@ export function onlineNow() {
   return { connections, people: people.size, projects };
 }
 
-/** Tells everyone who has the project open, e.g. { type: "project" } after a rename */
+/** Sends a stateless message to everyone in the project */
 export function tellProject(projectId: string, msg: { type: string }) {
   collab.hocuspocus.documents.get(projectId)?.broadcastStateless(JSON.stringify(msg));
 }

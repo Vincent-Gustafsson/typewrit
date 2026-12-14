@@ -22,7 +22,7 @@
   }
 
   const docs: Record<string, string> = { '/terms': 'Terms of Service', '/privacy': 'Privacy Policy' };
-  let path = location.pathname; // read again after login: Keycloak's redirect back puts the page you came from here
+  let path = location.pathname; // updated after login: the redirect restores the original path
   const doc = docs[location.pathname];
 
   let state: 'loading' | 'out' | 'in' | 'error' = 'loading';
@@ -63,7 +63,7 @@
 
   $: projectId = path.match(/^\/p\/([^/]+)$/)?.[1];
 
-  // /join/<token>: an invite link. Joins the project (after login and sign-up, if needed), then opens it.
+  // /join/<token>: join after login and sign-up, then open the project
   let joinError = '';
   $: joinToken = path.match(/^\/join\/([\w-]+)$/)?.[1];
   $: if (me?.signedUp && joinToken) join(joinToken);
@@ -77,15 +77,14 @@
     }
   }
   let project: Project | undefined;
-  // Monaco and the editor are big: only load them on a project's page
+  // Lazy chunks: the editor (Monaco) and the admin site (charts)
   const loadProject = () => import('./project/Project.svelte').then((m) => m.default);
-  // The admin site and its charts: only for admins
   const loadAdmin = () => import('./admin/Admin.svelte').then((m) => m.default);
   $: adminPage = path === '/admin' && me?.signedUp && me.admin;
 
   $: inApp = !!doc || state === 'error' || (state === 'loading' && slow) || !!me?.signedUp;
 
-  // What Umami sees: the page shown, as a route (never a project id or an invite token)
+  // Reported to Umami as a route, never with ids or tokens
   $: route = doc
     ? location.pathname
     : state === 'out'
@@ -110,7 +109,7 @@
     {#if project}<span class="divider" aria-hidden="true"></span><span class="crumb">{project.name}</span>{/if}
     {#if adminPage}<span class="divider" aria-hidden="true"></span><span class="crumb">Admin</span>{/if}
     <HeaderUtilities>
-      <div id="header-tools"></div> <!-- a page's own tools (the project page: who's here, Share) -->
+      <div id="header-tools"></div>
       <HeaderGlobalAction iconDescription={dark ? 'Light theme' : 'Dark theme'} tooltipAlignment="end" icon={dark ? Light : Asleep} on:click={toggleTheme} />
       {#if me?.signedUp && me.admin && !adminPage}
         <HeaderGlobalAction iconDescription="Admin" tooltipAlignment="end" icon={Dashboard} on:click={() => (location.href = '/admin')} />

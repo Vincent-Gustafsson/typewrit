@@ -1,5 +1,4 @@
-// How a person looks in the app: initials on a colour that comes from their user id, so it's the
-// same everywhere (avatars, their cursor in the editor) and on every device. No uploads yet.
+// Initials and a colour derived from the user id, so a person looks the same everywhere
 
 // Carbon's avatar colours, with the matching 60-grade hex for cursors and selections
 const colors = [

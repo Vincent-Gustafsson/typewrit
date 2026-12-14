@@ -1,4 +1,4 @@
-// The symbol palette's symbols, like Overleaf's. One per line: "<glyph> <LaTeX> <Typst> <name>", and
+// The symbol palette's symbols. One per line: "<glyph> <LaTeX> <Typst> <name>", and
 // "(package)" at the end if LaTeX needs one (added to the preamble on insert). Typst names are from
 // Typst 0.15's sym module (codex 0.3.0); "-" means Typst gets the character itself. Almost all are math.
 

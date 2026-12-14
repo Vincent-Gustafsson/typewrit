@@ -8,7 +8,7 @@ import { events } from "./db/schema.ts";
 import type { User } from "./auth.ts";
 import { projectDir, projectsRoot } from "./files.ts";
 
-// Days, weeks and months are calendar periods in this time zone (the admins'), so "today" ends at their midnight
+// Days, weeks and months are calendar periods in this time zone
 export const TZ = process.env.METRICS_TIMEZONE ?? "Europe/Stockholm";
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date()); // YYYY-MM-DD
 
@@ -88,7 +88,7 @@ eventsApi.post("/", async (c) => {
   return c.body(null, 204);
 });
 
-// The "nightly" work runs at startup and then every hour; each part does only what's still missing
+// Runs at startup and hourly; each step only does what's missing
 let running = false;
 export function startJobs(more: (() => Promise<unknown>)[] = []) {
   const tick = () => {

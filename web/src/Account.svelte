@@ -19,7 +19,6 @@
     downloading = false;
   }
 
-  // Deleting: type your name to confirm
   let deleting = false;
   let typed = '';
   let busy = false;
@@ -30,6 +29,7 @@
     error = '';
     shared = (await api<Project[]>('/projects').catch(() => [])).filter((p) => p.role === 'owner' && (p.members ?? 1) > 1);
   }
+  const names = new Intl.ListFormat('en', { type: 'conjunction' });
   $: matches = typed.trim() === user.name.trim();
   async function remove() {
     if (!matches || busy) return;
@@ -80,8 +80,8 @@
     you, and everything we logged about you. Your login is removed too. It can't be undone.
   </p>
   {#if shared.length}
-    <div class="warn"><InlineNotification kind="warning" lowContrast hideCloseButton title="Shared projects go too"
-      subtitle={`${shared.map((p) => p.name).join(', ')} ${shared.length === 1 ? 'is' : 'are'} shared with others and will be gone for them as well.`} /></div>
+    <div class="warn"><InlineNotification kind="warning" lowContrast hideCloseButton
+      subtitle={`${names.format(shared.map((p) => `“${p.name}”`))} ${shared.length === 1 ? 'is' : 'are'} shared with others and will be deleted for them too.`} /></div>
   {/if}
   <p class="hint">Want a copy first? <button class="link" type="button" on:click={download}>Download my data</button></p>
   <TextInput labelText={`Type your name, ${user.name}, to confirm`} bind:value={typed} autocomplete="off"

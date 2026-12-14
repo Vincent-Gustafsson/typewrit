@@ -22,7 +22,6 @@ export async function verifyToken(token: string): Promise<Identity> {
     sub: payload.sub!,
     name: String(payload.given_name ?? payload.name ?? ""),
     email: typeof payload.email === "string" ? payload.email : null,
-    // A Keycloak realm role, given in Keycloak's admin console
     admin: ((payload.realm_access as { roles?: string[] } | undefined)?.roles ?? []).includes("typewrit-admin"),
   };
 }
@@ -43,7 +42,7 @@ export async function findUser(sub: string): Promise<User | undefined> {
   return user && user.tosVersion >= TOS_VERSION ? user : undefined;
 }
 
-// For every route except /api/me and /api/signup: a signed-up user who accepted the current ToS
+// Requires a signed-up user who accepted the current ToS
 export const requireUser = createMiddleware<{ Variables: { identity: Identity; user: User } }>(async (c, next) => {
   const user = await findUser(c.get("identity").sub);
   if (!user) return c.json({ error: "signup required" }, 403);

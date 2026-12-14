@@ -70,7 +70,7 @@
     onStateless: ({ payload }) => onMessage(JSON.parse(payload)),
   });
   onDestroy(() => provider.destroy());
-  // --- Who's here (Hocuspocus awareness): you, with your colour and the file you have open ---
+  // Who's here (Hocuspocus awareness): name, colour and open file
   provider.setAwarenessField('user', { id: user.id, name: user.name, color: hexOf(user.id) });
   $: provider.setAwarenessField('file', current);
   let others: (Presence & { client: number })[] = []; // other browsers in the project, not this one
@@ -106,7 +106,7 @@
     return { destroy: () => node.remove() };
   }
 
-  // --- LaTeX compiles (on the server): it tells us when one starts and finishes; then we fetch the PDF ---
+  // LaTeX compiles on the server, which reports start and finish; then the PDF is fetched
   let pdfData: Uint8Array | undefined; // the latest good PDF
   let pdfUrl = ''; // the same as a blob URL, for Download and Print
   let errors: LatexError[] = [];
@@ -186,7 +186,7 @@
     logBox?.querySelector('.hit')?.scrollIntoView({ block: 'center' });
   }
 
-  // --- Typst compiles in this browser (a Web Worker), a moment after the last change ---
+  // Typst compiles in a Web Worker, debounced
   let engine: Typst | undefined;
   let svg: string | undefined;
   let typstBusy = false;
@@ -247,7 +247,7 @@
     a.click();
   }
 
-  // --- Markdown: the preview renders the open .md file (else the main file) as you type ---
+  // Markdown preview: the open .md file, else the main file
   let edits = 0; // bumped on every change inside the files, for the preview
   let editorTop = 1;
   let following = false;
@@ -286,7 +286,7 @@
   onDestroy(() => printFrame?.remove());
   const pdfName = (p: Project) => `${p.name.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
 
-  // --- The files, and the one that's open (remembered per project) ---
+  // The files and the open one (remembered per project)
   let files: Y.Map<unknown> | undefined;
   let changes = 0; // bumped on every change to the map, so the lines below re-run
   let current = '';
@@ -323,7 +323,7 @@
   $: lang = languageOf(current);
   $: kit = lang === 'plaintext' ? undefined : kits[lang];
 
-  // --- File tree width in pixels (the Splitter works in percent) and folded or not. Remembered. ---
+  // File tree width in pixels (the Splitter works in percent) and folded state, remembered
   const tree = JSON.parse(localStorage.getItem('typewrit-files') ?? '{}') as { px?: number; collapsed?: boolean };
   let treeSize = ((tree.px ?? 232) / window.innerWidth) * 100;
   let treeCollapsed = !!tree.collapsed;
@@ -335,7 +335,7 @@
   }
   $: treeCollapsed, saveTree();
 
-  // --- Editor | preview: which side the editor is on, and its share. Remembered. ---
+  // Editor | preview: side and share, remembered
   let swapped = localStorage.getItem('typewrit-swapped') === '1';
   const editorShare = +(localStorage.getItem('typewrit-split') ?? 50);
   let split = swapped ? 100 - editorShare : editorShare; // the left pane's share
@@ -394,7 +394,7 @@
 <svelte:window on:keydown={keydown} />
 <svelte:head>{@html `<style>${cursorCss}</style>`}</svelte:head>
 
-<!-- In the app's header (moved there by the action): who's here, Download project, Share -->
+<!-- Moved into the app header -->
 {#if project && !notFound}
   <div class="header-tools" use:toHeader>
     {#if people.length}

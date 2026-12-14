@@ -56,7 +56,6 @@
 
   let action: { kind: 'create' | 'rename' | 'delete' | 'leave'; project?: Project } | undefined;
 
-  // --- Share, from a project's menu ---
   let sharing: Project | undefined;
   let shareOpen = false;
   $: if (!shareOpen) sharing = undefined;

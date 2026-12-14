@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { cachePath } from "./files.ts";
 
-// Typst runs in the browser, but its packages and fonts come through here (cached on disk), never from third parties directly
+// Typst packages and fonts, cached on disk so browsers never contact third parties
 const FONTS = "https://cdn.jsdelivr.net/gh/typst/typst-assets@v0.15.0/files/fonts/";
 const PACKAGES = "https://packages.typst.org/preview/";
 const fontName = /^(DejaVuSansMono(-Bold|-BoldOblique|-Oblique)?\.ttf|LibertinusSerif-(Regular|Bold|BoldItalic|Italic|Semibold|SemiboldItalic)\.otf|NewCM10-(Regular|Bold|BoldItalic|Italic)\.otf|NewCMMath-(Regular|Bold|Book)\.otf)$/;

@@ -35,7 +35,6 @@ export const sharingApi = new Hono<Env>()
     if (!(await roleIn(id, c.get("user").id))) return c.json({ error: "not found" }, 404);
     return c.json(await membersOf(id));
   })
-  // The owner changes someone's role
   .patch("/:id/members/:userId", async (c) => {
     const { id, userId } = c.req.param();
     const mine = await roleIn(id, c.get("user").id);
@@ -50,7 +49,7 @@ export const sharingApi = new Hono<Env>()
     tellProject(id, { type: "members" });
     return c.json(await membersOf(id));
   })
-  // The owner removes someone, or someone leaves
+  // The owner removes someone, or a member leaves
   .delete("/:id/members/:userId", async (c) => {
     const { id, userId } = c.req.param();
     const me = c.get("user").id;
@@ -95,7 +94,6 @@ export const sharingApi = new Hono<Env>()
     await db.delete(projectInvites).where(and(eq(projectInvites.projectId, id), eq(projectInvites.role, role)));
     return c.json(await invitesOf(id));
   })
-  // Sources as text, uploads from their blobs
   .get("/:id/zip", async (c) => {
     const id = c.req.param("id");
     if (!(await roleIn(id, c.get("user").id))) return c.json({ error: "not found" }, 404);

@@ -73,7 +73,6 @@ services:
         - { action: rebuild, path: ./web/vite.config.ts }
         - { action: rebuild, path: ./web/index.html }
 
-  # Visit analytics (anonymous, cookieless); dev login admin / umami
   umami:
     image: ghcr.io/umami-software/umami:3.5.1
     environment:

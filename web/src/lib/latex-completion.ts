@@ -7,11 +7,10 @@
 //   \cite{…, …      keys of the @entries in the .bib files (and \bibitem{}s)
 //   \includegraphics{…, \input{…, \include{…, \bibliography{…   paths from the file tree
 //   \usepackage{…, \documentclass{…   common packages and classes
-// TeX can redefine itself while it runs, so this is a good guess, not an understanding.
 import * as monaco from 'monaco-editor';
 import * as Y from 'yjs';
 
-// --- The project's files, set by the editor that's open -----------------------------------------
+// The project's files, set by the open editor
 let files: Y.Map<unknown> | undefined;
 export const setCompletionFiles = (f: Y.Map<unknown> | undefined) => (files = f);
 
@@ -23,8 +22,7 @@ function texts(ext: RegExp) {
 // TeX comments run from an unescaped % to the end of the line; labels in them don't count
 const uncomment = (s: string) => s.replace(/(^|[^\\])%.*$/gm, '$1');
 
-// --- The list. Arguments: {name} is a required one (a placeholder you Tab through). ---------------
-// Rough order of how often they're used in a report; earlier ones are offered first.
+// Common commands, most used first. {name} is a required argument (a Tab stop).
 type Cmd = [name: string, args: string, doc: string];
 const commands: Cmd[] = [
   ['section', '{title}', 'Section'], ['subsection', '{title}', 'Subsection'], ['subsubsection', '{title}', 'Subsubsection'],
@@ -100,7 +98,6 @@ const packages = [
 ];
 const classes = ['article', 'report', 'book', 'letter', 'beamer', 'memoir', 'scrartcl', 'scrreprt', 'IEEEtran', 'revtex4-2'];
 
-// --- Building completions ----------------------------------------------------------------------
 const K = monaco.languages.CompletionItemKind;
 const SNIPPET = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
 // A literal piece of a snippet: \ $ } would otherwise mean something to Monaco's snippet syntax
