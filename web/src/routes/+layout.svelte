@@ -14,13 +14,14 @@
   import Dashboard from 'carbon-icons-svelte/lib/Dashboard.svelte';
   import { loadConfig, setMemberHint, takeJustLoggedIn } from '../lib/auth';
   import { api, type Me } from '../lib/api';
-  import { crumb, me, theme, toggleTheme, welcome } from '../lib/session';
+  import { crumb, me, opening, theme, toggleTheme, welcome } from '../lib/session';
   import { trackPage } from '../lib/umami';
   import Login from '../login/Login.svelte';
   import Signup from '../login/Signup.svelte';
   import Account from '../Account.svelte';
   import Loading from '../project/Loading.svelte';
   import LogoGlyph from '../lib/LogoGlyph.svelte';
+  import TypeIcon from '../lib/TypeIcon.svelte';
 
   let { children }: { children: Snippet } = $props();
 
@@ -96,7 +97,7 @@
 {#snippet shell()}
   <Header href="/">
     <svelte:fragment slot="platform"><span class="logo" aria-hidden="true"><LogoGlyph /></span>typewrit</svelte:fragment>
-    {#if $crumb && routeId === '/p/[id]'}<span class="divider" aria-hidden="true"></span><span class="crumb">{$crumb}</span>{/if}
+    {#if $crumb && routeId === '/p/[id]'}<span class="divider" aria-hidden="true"></span><span class="crumb"><TypeIcon type={$crumb.type} size={20} /><span class="crumb-name">{$crumb.name}</span></span>{/if}
     {#if routeId === '/admin'}<span class="divider" aria-hidden="true"></span><span class="crumb">Admin</span>{/if}
     <HeaderUtilities>
       <div id="header-tools"></div>
@@ -142,10 +143,12 @@
   <Signup theme={$theme} onToggleTheme={toggleTheme} suggestedName={$me.suggestedName} tosVersion={$me.tosVersion}
     onDone={(m) => { welcome.set(true); me.set(m); }} />
 {:else if status === 'loading' && routeId === '/p/[id]'}
-  <Loading text="Opening your project…" />
+  <Loading text="Loading project…" handoff />
 {:else if status !== 'loading' || slow}
   {@render shell()}
 {/if}
+
+{#if $opening}<Loading name={$opening.name} text="Loading project…" handoff />{/if}
 
 <style>
   main {
@@ -153,8 +156,6 @@
   }
   #header-tools { display: flex; align-items: center; }
   .divider { flex: none; width: 1px; height: 20px; background: var(--divider); }
-  .crumb {
-    padding-left: 16px; font-size: 14px; color: var(--cds-text-secondary);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
+  .crumb { display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 16px; font-size: 14px; color: var(--cds-text-secondary); }
+  .crumb-name { line-height: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 </style>
