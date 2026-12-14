@@ -41,8 +41,8 @@ The realm exists on his cluster and is set up by hand in the admin console; **do
 
 - Realm settings: registration off, password reset off, remember me off, login with email off, duplicate emails **allowed**, `VERIFY_PROFILE` required action disabled (otherwise users without a last name get a Keycloak form).
 - Authentication flow `first login silent`: one execution, `idp-create-user-if-unique`, REQUIRED. Every identity provider uses it as its first broker login flow (first login creates the user and asks nothing; never links to an existing user).
-- Identity providers `google`, `github` and later `facebook` (aliases exactly these; the app sends `kc_idp_hint=<alias>`), with their client ids and secrets. Each provider's OAuth app gets the callback `https://auth.typewrit.app/realms/typewrit/broker/<alias>/endpoint`.
-- Username mappers (`oidc-username-idp-mapper`, IMPORT): `${ALIAS}.${CLAIM.sub}` for google, `${ALIAS}.${CLAIM.id}` for github and facebook (confirmed in production for google and github; facebook untested).
+- Identity providers `google` and `github` (aliases exactly these; the app sends `kc_idp_hint=<alias>`), with their client ids and secrets. Each provider's OAuth app gets the callback `https://auth.typewrit.app/realms/typewrit/broker/<alias>/endpoint`.
+- Username mappers (`oidc-username-idp-mapper`, IMPORT): `${ALIAS}.${CLAIM.sub}` for google, `${ALIAS}.${CLAIM.id}` for github (both confirmed in production).
 - Client `typewrit-web`: public, PKCE S256, redirect URIs and post-logout redirect URIs `https://typewrit.app/*`, web origins `+`.
 - Client `typewrit-server`: confidential (client authentication on), **only** "Service account roles" enabled (no standard flow, no direct access grants). Service account roles: `realm-management` → `manage-users` and `view-users`. Client scopes: add `kc-admin-api` as **Default** (Keycloak 26.8 refuses admin API tokens without it: 401).
 - Realm role `typewrit-admin`: whoever has it gets the admin site (`/admin`). Given by hand to the admins' own login accounts (e.g. `github.<number>`).

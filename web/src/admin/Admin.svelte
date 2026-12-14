@@ -73,8 +73,8 @@
     const u = deleting!;
     deleting = undefined;
     try {
-      const r = await api<{ keycloak: boolean }>(`/admin/users/${u.id}`, { method: 'DELETE' });
-      if (!r.keycloak) error = `${u.name} is deleted here, but their Keycloak user couldn't be deleted (see the server log).`;
+      const r = await api<{ keycloak: string }>(`/admin/users/${u.id}`, { method: 'DELETE' });
+      if (r.keycloak !== 'deleted') error = `${u.name} is deleted here, but not in Keycloak (${r.keycloak}).`;
       await loadUsers();
       projects = undefined;
     } catch (e) { fail(e); }

@@ -11,6 +11,7 @@ import { closeStalePresence, collab } from "./collab.ts";
 import { countSignup, eventsApi, startJobs } from "./metrics.ts";
 import { adminApi } from "./admin.ts";
 import { cleanupUnfinishedSignups, meApi } from "./account.ts";
+import { keycloakAdmin } from "./keycloak.ts";
 
 await migrateDb();
 await closeStalePresence();
@@ -80,6 +81,7 @@ app.route("/", api);
 const server = serve({ fetch: app.fetch, port: 3000 }, (i) => console.log(`api on :${i.port}`));
 await collab.listen();
 console.log("collab on :3001");
+console.log(`keycloak admin api: ${keycloakAdmin ? "on" : "off"}`);
 
 process.on("SIGTERM", () => {
   server.close(async () => {
