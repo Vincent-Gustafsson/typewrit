@@ -25,7 +25,7 @@ export const json = (method: string, body: unknown): RequestInit => ({
 });
 
 export type Me =
-  | { signedUp: true; user: { id: string; name: string } }
+  | { signedUp: true; user: { id: string; name: string }; admin?: boolean; blocked?: boolean }
   | { signedUp: false; suggestedName: string; tosVersion: number };
 
 export type Role = 'owner' | 'editor' | 'viewer';

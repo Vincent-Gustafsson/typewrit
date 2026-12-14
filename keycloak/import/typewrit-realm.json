@@ -10,6 +10,9 @@
   "duplicateEmailsAllowed": true,
   "editUsernameAllowed": false,
   "bruteForceProtected": true,
+  "roles": {
+    "realm": [{ "name": "typewrit-admin", "description": "Can open the admin site (/admin)" }]
+  },
   "requiredActions": [
     {
       "alias": "VERIFY_PROFILE",
@@ -80,6 +83,12 @@
       "identityProviderAlias": "dev",
       "identityProviderMapper": "oidc-username-idp-mapper",
       "config": { "syncMode": "IMPORT", "target": "LOCAL", "template": "${ALIAS}.${CLAIM.sub}" }
+    },
+    {
+      "name": "admin",
+      "identityProviderAlias": "dev",
+      "identityProviderMapper": "oidc-role-idp-mapper",
+      "config": { "syncMode": "FORCE", "claim": "preferred_username", "claim.value": "dev", "role": "typewrit-admin" }
     }
   ],
   "identityProviders": [

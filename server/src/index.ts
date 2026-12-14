@@ -9,6 +9,7 @@ import { typstApi } from "./typst.ts";
 import { invitesApi, sharingApi } from "./sharing.ts";
 import { closeStalePresence, collab } from "./collab.ts";
 import { countSignup, eventsApi, startJobs } from "./metrics.ts";
+import { adminApi } from "./admin.ts";
 
 await migrateDb();
 await closeStalePresence();
@@ -42,7 +43,8 @@ api.use("*", authenticated);
 api.get("/me", async (c) => {
   const identity = c.get("identity");
   const user = await findUser(identity.sub);
-  if (user) return c.json({ signedUp: true, user: { id: user.id, name: user.name } });
+  if (user?.blockedAt) return c.json({ signedUp: true, blocked: true, user: { id: user.id, name: user.name } });
+  if (user) return c.json({ signedUp: true, user: { id: user.id, name: user.name }, admin: identity.admin });
   return c.json({ signedUp: false, suggestedName: identity.name, tosVersion: TOS_VERSION });
 });
 
@@ -68,6 +70,7 @@ api.route("/projects", sharingApi);
 api.route("/invites", invitesApi);
 api.route("/typst", typstApi);
 api.route("/events", eventsApi);
+api.route("/admin", adminApi);
 
 app.route("/", api);
 

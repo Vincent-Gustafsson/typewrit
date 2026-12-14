@@ -11,6 +11,7 @@ export const users = pgTable("users", {
   tosAcceptedAt: timestamp("tos_accepted_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastActiveAt: timestamp("last_active_at", { withTimezone: true }), // updated at most once a day
+  blockedAt: timestamp("blocked_at", { withTimezone: true }), // by an admin: no API, no editor
 });
 
 export const PROJECT_TYPES = ["latex", "typst", "markdown"] as const;

@@ -8,20 +8,19 @@ import { events } from "./db/schema.ts";
 import type { User } from "./auth.ts";
 import { projectDir, projectsRoot } from "./files.ts";
 
-const ymd = (d: Date) => d.toISOString().slice(0, 10);
+// Days, weeks and months are calendar periods in this time zone (the admins'), so "today" ends at their midnight
+export const TZ = process.env.METRICS_TIMEZONE ?? "Europe/Stockholm";
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date()); // YYYY-MM-DD
 
-// UTC periods; weeks start on Monday
-function periods(now = new Date()) {
-  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const week = new Date(day);
-  week.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
-  const month = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1));
-  const plus = (d: Date, days: number, months = 0) =>
-    new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, d.getUTCDate() + days));
+// Calendar dates as YYYY-MM-DD; weeks start on Monday
+function periods() {
+  const [y, m, d] = today().split("-").map(Number);
+  const date = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+  const weekday = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
   return [
-    { period: "day", start: day, end: plus(day, 1) },
-    { period: "week", start: week, end: plus(week, 7) },
-    { period: "month", start: month, end: plus(month, 0, 1) },
+    { period: "day", start: date(y, m - 1, d), end: date(y, m - 1, d + 1) },
+    { period: "week", start: date(y, m - 1, d - weekday), end: date(y, m - 1, d - weekday + 7) },
+    { period: "month", start: date(y, m - 1, 1), end: date(y, m, 1) },
   ] as const;
 }
 
@@ -31,10 +30,10 @@ const country = (header?: string) => {
 };
 
 const salts = new Map<string, Buffer>();
-async function saltFor(key: string, endsAt: Date) {
+async function saltFor(key: string, end: string) {
   let salt = salts.get(key);
   if (salt) return salt;
-  await sql`insert into metric_salts (period, salt, ends_at) values (${key}, ${randomBytes(32)}, ${endsAt.toISOString()}) on conflict do nothing`;
+  await sql`insert into metric_salts (period, salt, ends_at) values (${key}, ${randomBytes(32)}, ${end}::timestamp at time zone ${TZ}) on conflict do nothing`;
   const [row] = await sql`select salt from metric_salts where period = ${key}`;
   salts.set(key, (salt = row.salt as Buffer));
   return salt;
@@ -44,9 +43,9 @@ const counted = new Map<string, string>(); // user id -> the day they were last 
 
 /** A signed-up user did something: count them once a day as active in their country (CF-IPCountry) */
 export function seen(user: User, countryHeader?: string) {
-  const today = ymd(new Date());
-  if (counted.get(user.id) === today) return;
-  counted.set(user.id, today);
+  const day = today();
+  if (counted.get(user.id) === day) return;
+  counted.set(user.id, day);
   record(user.id, country(countryHeader)).catch((e) => {
     counted.delete(user.id);
     console.error("metrics:", e);
@@ -55,7 +54,7 @@ export function seen(user: User, countryHeader?: string) {
 
 async function record(userId: string, country: string) {
   for (const p of periods()) {
-    const start = ymd(p.start);
+    const start = p.start;
     const salt = await saltFor(`${p.period}:${start}`, p.end);
     const hash = createHash("sha256").update(salt).update(userId).digest();
     await sql`insert into country_seen (period, start, country, hash) values (${p.period}, ${start}, ${country}, ${hash}) on conflict do nothing`;
@@ -64,7 +63,7 @@ async function record(userId: string, country: string) {
 }
 
 export async function countSignup(countryHeader?: string) {
-  const month = ymd(periods()[2].start);
+  const month = periods()[2].start;
   await sql`insert into signup_countries (month, country, count) values (${month}, ${country(countryHeader)}, 1)
     on conflict (month, country) do update set count = signup_countries.count + 1`;
 }
@@ -109,7 +108,7 @@ async function jobs() {
   await sampleStorage();
   const days = await sql`
     select to_char(d, 'YYYY-MM-DD') as day
-    from generate_series((select min(created_at) at time zone 'UTC' from users)::date, (now() at time zone 'UTC')::date - 1, interval '1 day') d
+    from generate_series((select min(created_at) at time zone ${TZ} from users)::date, (now() at time zone ${TZ})::date - 1, interval '1 day') d
     where not exists (select 1 from daily_stats s where s.day = d::date and s.rolled_up_at is not null)
     order by d`;
   for (const { day } of days) await rollUp(day);
@@ -127,9 +126,9 @@ const ACTIVITY = [
 ];
 
 async function rollUp(day: string) {
-  const start = new Date(`${day}T00:00:00Z`);
-  const from = start.toISOString();
-  const to = new Date(start.getTime() + 86_400_000).toISOString();
+  // The day's midnights in TZ (23 or 25 hours apart when the clocks change)
+  const [{ from, to }] = await sql`
+    select (${day}::date::timestamp at time zone ${TZ})::text as from, ((${day}::date + 1)::timestamp at time zone ${TZ})::text as to`;
   const minutes = sql`extract(epoch from disconnected_at - connected_at) / 60`;
   await sql`
     insert into daily_stats (day, ${sql.unsafe(ACTIVITY.join(", "))})
@@ -174,8 +173,8 @@ async function dirSize(dir: string): Promise<number> {
 
 // Once a day: each project's size, and the totals against the volume
 async function sampleStorage() {
-  const today = ymd(new Date());
-  const [done] = await sql`select 1 from daily_stats where day = ${today} and database_bytes is not null`;
+  const day = today();
+  const [done] = await sql`select 1 from daily_stats where day = ${day} and database_bytes is not null`;
   if (done) return;
   for (const { id } of await sql`select id from projects`) {
     const [doc] = await sql`select state from documents where project_id = ${id}`;
@@ -188,14 +187,14 @@ async function sampleStorage() {
     }
     const dir = projectDir(id);
     await sql`insert into storage_samples (day, project_id, document_bytes, blob_bytes, disk_bytes, files)
-      values (${today}, ${id}, ${doc ? doc.state.length : 0}, ${await dirSize(join(dir, ".typewrit", "blobs"))}, ${await dirSize(dir)}, ${files})
+      values (${day}, ${id}, ${doc ? doc.state.length : 0}, ${await dirSize(join(dir, ".typewrit", "blobs"))}, ${await dirSize(dir)}, ${files})
       on conflict (day, project_id) do update set document_bytes = excluded.document_bytes, blob_bytes = excluded.blob_bytes,
         disk_bytes = excluded.disk_bytes, files = excluded.files`;
   }
   const [{ bytes }] = await sql`select pg_database_size(current_database()) as bytes`;
   const fs = await statfs(projectsRoot);
   await sql`insert into daily_stats (day, database_bytes, files_bytes, volume_bytes, volume_free_bytes)
-    values (${today}, ${bytes}, ${await dirSize(projectsRoot)}, ${fs.bsize * fs.blocks}, ${fs.bsize * fs.bavail})
+    values (${day}, ${bytes}, ${await dirSize(projectsRoot)}, ${fs.bsize * fs.blocks}, ${fs.bsize * fs.bavail})
     on conflict (day) do update set database_bytes = excluded.database_bytes, files_bytes = excluded.files_bytes,
       volume_bytes = excluded.volume_bytes, volume_free_bytes = excluded.volume_free_bytes`;
 }

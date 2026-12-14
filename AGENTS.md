@@ -29,7 +29,7 @@ An Overleaf-style editor for short university reports, for me and possibly class
   4. ✅ Markdown: the web-page preview (markdown-it + KaTeX), sync scroll.
   5. ✅ Sharing and collaboration: roles (owner / editor / viewer), invite links, share dialog, live cursors, who's here. Download project (.zip).
   (4 and 5 were built together, to be reviewed together.)
-- **Next:** the admin site (stage 2 of "Metrics and analytics"; stage 1, the metrics, is built), then Umami, GDPR pages and actions.
+- **Next:** Umami, GDPR pages and actions. (Metrics and the admin site are built: "Metrics and analytics" below.)
 
 **Roadmap, maybe later:** an "Export to PDF / Word" for Markdown through Pandoc on the server (or Typst with [cmarker](https://typst.app/universe/package/cmarker) + mitex, browser-side, needs Typst 0.15).
 
@@ -63,6 +63,7 @@ server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/collab.ts  # Hocuspocus (port 3001): auth, the Yjs document in `documents`, new-project templates, presence rows, triggers LaTeX compiles
   src/compile.ts # LaTeX: writes the files, runs latexmk, logs into `compiles`
   src/typst.ts   # /api/typst: Typst packages and fonts, fetched once and cached in PROJECTS_DIR/.cache
+  src/admin.ts   # /api/admin (realm role typewrit-admin): overview, users (block, delete), projects
   src/metrics.ts # activity per country (hashed), sign-ups per country, /api/events, the hourly job: storage samples, daily_stats rollup, retention
   src/files.ts   # PROJECTS_DIR paths (blobs, PDF, cache), safePath
   src/db/        # Drizzle schema + generated SQL migrations
@@ -72,6 +73,7 @@ web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for co
   src/home/      # Projects (the home page: welcome, search, table, New project), Welcome (the typed-name animation)
   src/project/   # the editor page, loaded lazily: Project (panes, Hocuspocus, who's here), Editor (Monaco + y-monaco), FileTree, FilePreview, QuickOpen (Ctrl+E),
                  # PdfView (LaTeX), TypstView, MarkdownView, ShareDialog (also opened from the home page)
+  src/admin/     # Admin (the admin site at /admin, loaded lazily with Carbon Charts)
   src/Doc.svelte # placeholder Terms / Privacy
   src/lib/       # auth.ts (oidc-client-ts), api.ts (fetch with the token), latex-language.ts + monaco-theme.ts (from typewrit-old), latex-lite.ts (the demo's toy preview),
                  # typst.ts + typst.worker.ts, markdown.ts, people.ts (initials and colours), download.ts (the zip)
@@ -102,7 +104,7 @@ Keycloak 26.8 (`start-dev`), database `keycloak` in the shared Postgres. Admin c
 
 ### Checks without Node on the host
 
-Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app` first, so no `node_modules` lands on the host):
+Run them in a `node:24-slim` container, **streaming the folder in with tar instead of a bind mount** (Docker Desktop has hung during bind-mounted checks on this machine): `tar -C web --exclude=node_modules --exclude=dist -cf - . | timeout 400 docker run -i --rm -e IBM_TELEMETRY_DISABLED=true node:24-slim sh -c "mkdir /app && cd /app && tar -xf - && …"`. Files to bring back (a lockfile, generated migrations) come out the same way (`tar -cf - …` to stdout).
 - server: `npm ci && npx tsc`. Migrations: edit `src/db/schema.ts`, then `npx drizzle-kit generate --name <what>` and copy `src/db/migrations` back.
 - web: `npm ci && npx svelte-check --threshold error && npx vite build`. The web app uses **TypeScript 6**: svelte-check needs `^6` or `^7.1`, and 7.1 isn't released yet. The server uses 7.0.
 - Lockfiles: run `npm install` in such a container and copy `package-lock.json` back.
@@ -116,7 +118,7 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
   - The display name is ours: nothing overwrites it from the token later.
 - **`users`**: `id` (Keycloak `sub`), `name`, `email` (may repeat: no account linking), `tos_version`, `tos_accepted_at`, `created_at`. Raising `TOS_VERSION` sends everyone back to `/welcome` (the sign-up page, shown at whatever URL they opened).
 - `/terms` and `/privacy` are placeholders (`Doc.svelte`) until the real texts exist.
-- Server env (compose): `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID`, `PROJECTS_DIR`, `DEV_LOGIN`.
+- Server env (compose): `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID`, `PROJECTS_DIR`, `DEV_LOGIN`, `METRICS_TIMEZONE` (optional).
 - Realm files take `${APP_URL:http://localhost:8173}` (the app's redirects) and `${KC_PUBLIC_URL:…}` (the dev-idp's browser-facing URL); the fake provider calls dev-idp at `http://localhost:8080` (Keycloak calling itself). `keycloak/production/typewrit-realm.json` is the production realm: no `dev` provider, redirects `https://typewrit.app/*`, provider credentials as placeholders.
 - Theme: cookie `typewrit-theme` (`g10` / `g100`), else the OS; `index.html` sets it before CSS loads; the header toggles it.
 - **Design rule:** screens copy typewrit-old's design exactly (its components, CSS and `design/DESIGN.md` in `../typewrit-old`); only what new features need changes. List the deliberate differences when porting.
@@ -208,16 +210,20 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
   - **Storage use:** per project (the Yjs document's size in `documents` + its blobs on disk), per user (the projects they own) and in total (database and `PROJECTS_DIR`). Sampled nightly into a table (project, bytes in documents, bytes in blobs, number of files, date) so growth shows over time; the admin site shows the biggest projects and users and the total against the volume's size. Later maybe quotas (the admin site's settings).
   - `events` (user, name, props jsonb, time) for feature usage: `POST /api/events` `{ events: [{ name, props? }] }` (1–50, names `[a-z0-9_.:-]`, props a small object) is built; **nothing sends any yet** (decide what to track once the admin site shows the basics).
   - **Retention:** detailed rows (`presence`, `compiles`, `events`) are kept 24 months (two academic years), then deleted. Before that, a nightly job rolls them up into `daily_stats` (no user ids, kept forever): active users, sessions, new users, compiles, compile times, with **weekly and monthly** distinct counts computed while the rows still exist (daily counts don't add up). Choose the rollup's columns generously: old data only answers the questions it has columns for.
-- **As built (stage 1, `server/src/metrics.ts`, migration `0005_metrics`):** all periods and days in UTC, weeks from Monday.
+- **As built (stage 1, `server/src/metrics.ts`, migration `0005_metrics`):** days, weeks (from Monday) and months are calendar periods in `METRICS_TIMEZONE` (server env, default `Europe/Stockholm`: the admins' time zone; UTC until migration `0007` recomputed every day).
   - Every request through `requireUser` counts the user once a day (memo in memory): a `country_seen` row per period with `sha256(salt + user id)` and `CF-IPCountry` (`XX` if missing, e.g. locally), salts in `metric_salts` with `ends_at`; `users.last_active_at` updated.
   - `POST /api/signup` adds 1 to `signup_countries` (month, country) when it creates the row (not when someone re-accepts the ToS).
   - A job in the server (at start, then hourly; safe because there's exactly one replica; a CronJob isn't an allowed kind anyway): deletes ended salts; once a day `storage_samples` (per project: document bytes, blob bytes, whole folder, number of files; no foreign key, the history outlives the project) and the totals in `daily_stats` (database size, `PROJECTS_DIR`, volume size and free); rolls up every finished day missing in `daily_stats` (backfills from the first user); then deletes `presence`, `compiles`, `events` older than 24 months.
   - `daily_stats` columns: users total/new, active users (from `country_seen`, null before it existed), editors, sessions, session minutes total/p50/p95, projects edited/collaborative (2+ people)/total/per type/created, compiles total/failed/timed out/Recompile, compile ms p50/p95/max, pages p50, events. Weekly and monthly active users come straight from `country_seen` (calendar weeks and months, kept forever).
-- **Admin site** in the app at `/admin`. **Admins are a Keycloak realm role `typewrit-admin`** (given in Keycloak's admin console, read from the access token; the user has admin rights in the friend's realm; locally the `dev` user gets it). Our own dashboard, no Grafana; charts with **Carbon Charts** (`@carbon/charts-svelte`, approved, loaded only on `/admin`). Shows activity as totals, never as one person's timeline.
-  - Overview: online now, active users, compiles per day, compile time p50/p95, failure rate, disk.
-  - Users: search, last active, block, delete.
-  - Projects: size, compiles, members, last error (not the contents).
-  - No "registration open / invite-only" setting: strangers are welcome. Quotas maybe later.
+- **Admin site** in the app at `/admin`. **Admins are a Keycloak realm role `typewrit-admin`** (given in Keycloak's admin console, read from the access token's `realm_access.roles`; the user has admin rights in the friend's realm). Both realm files define the role; locally the dev realm's `dev` provider has a claim-to-role mapper giving it to the `dev` test user only (`preferred_username` = `dev`). Our own dashboard, no Grafana; charts with **Carbon Charts** (`@carbon/charts-svelte`, approved; its stylesheet only touches `.cds--cc--` classes). Shows activity as totals, never as one person's timeline. No "registration open / invite-only" setting: strangers are welcome. Quotas maybe later.
+  - **As built (stage 2):** `server/src/admin.ts` behind `requireUser` + the role (403 `admins only`); `/api/me` says `admin: true`. The header shows an Admin button (Dashboard icon) to admins; `/admin` loads `admin/Admin.svelte` lazily (its own ~400 KB chunk), tabs Overview / Users / Projects (`#users`, `#projects`).
+  - Overview (`GET /api/admin/overview`, refreshed every 30 s): tiles (online now from Hocuspocus's open connections, active today / this week / this month, users with new today and blocked, projects, compiles today, storage = `PROJECTS_DIR` + database, with the free space of the disk underneath: the volume's own size isn't measurable, since `statfs` sees the whole disk it lives on, e.g. Docker's virtual disk locally, the node's disk with `local-path`); charts for the last 90 days (people per day: active, editing, new; weekly and monthly active; compiles per day ok/failed; compile time p50/p95; active this month and sign-ups by country; storage); biggest projects and users (latest storage sample).
+  - Users (`GET /api/admin/users?q=`, name / email / id, 200 max): joined, last active, projects owned and shared, storage owned; ⋮ Block / Unblock (`POST …/users/:id/block { blocked }`) and Delete (`DELETE …/users/:id`, asks first). Not yourself.
+    - **Blocked** (`users.blocked_at`): every API route answers 403 `blocked`, Hocuspocus refuses them, their open editors close; `/api/me` says `blocked: true` and the app shows "Your account is paused".
+    - **Delete**: the user, the projects they own (rows and folders) and their memberships, in one transaction; open editors of them and of those projects close. **Their Keycloak account stays** (they could sign up again); removing it too needs Keycloak admin API credentials: GDPR stage.
+  - Projects (`GET /api/admin/projects?q=`, name or owner): type, owner, people, size and files (latest sample), LaTeX compiles in 30 days and failures, last failed compile, last edited. No contents, no link into the project.
+  - Times come from the API as milliseconds, sizes as numbers. Shown as `en-GB` (13 Dec 2026, 24-hour clock) in the browser's time zone; the charts too.
+  - Carbon Charts' install step runs IBM's telemetry (`@ibm/telemetry-js`) unless `IBM_TELEMETRY_DISABLED=true`: set in `web/Dockerfile` (so compose and CI) and in every check container.
 - **Umami** (self-hosted, its own database on our Postgres) for **visits only**: page views, referrers, countries, browsers and devices, landing pages, how many visitors become users. Anonymous and cookieless. Not for app usage (that's our tables). No `umami.identify`. Automatic tracking off (`data-auto-track="false"`); `App.svelte`'s router reports each page with the **route, not the URL** (`/p/:id`, never a project id). Umami custom events only for anonymous visit questions (e.g. a landing-page button), never with ids.
 - **GDPR:** analytics first-party, in our database, no cookies beyond the strictly necessary (session, theme), so no consent banner. Still needed: privacy policy and terms (list Umami and every other service), delete my account (everything, blobs and events too), download my data (projects as a zip), retention periods, EU hosting if possible, only name and email from the providers. The privacy policy is linked, not accepted (account data is processed because the service needs it, not by consent).
   - Keycloak keeps a user from the first login even if `/welcome` is never finished: a cleanup job deletes Keycloak users without a `users` row after a few days (Keycloak admin API).

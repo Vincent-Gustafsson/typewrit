@@ -10,6 +10,9 @@
   "duplicateEmailsAllowed": true,
   "editUsernameAllowed": false,
   "bruteForceProtected": true,
+  "roles": {
+    "realm": [{ "name": "typewrit-admin", "description": "Can open the admin site (/admin)" }]
+  },
   "requiredActions": [
     {
       "alias": "VERIFY_PROFILE",
