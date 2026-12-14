@@ -41,7 +41,7 @@ umami:
   enabled: true
   image: ghcr.io/umami-software/umami:3.5.1
   url: https://umami.typewrit.app
-  websiteId: ""
+  websiteId: "37526aa6-146a-4203-a06a-f1099e4a22ff"
   resources:
     requests: { cpu: 50m, memory: 256Mi }
     limits: { memory: 512Mi }
