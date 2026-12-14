@@ -1,7 +1,7 @@
 
 # Set by CI
 serverTag: "ff7f4f4"
-webTag: "118e4fd"
+webTag: "c1230b7"
 
 images:
   server: ghcr.io/vincent-gustafsson/typewrit-server
