@@ -38,7 +38,7 @@ web:
 
 # websiteId: from Umami's Settings > Websites; nothing is tracked while it's empty
 umami:
-  enabled: false
+  enabled: true
   image: ghcr.io/umami-software/umami:3.5.1
   url: https://umami.typewrit.app
   websiteId: ""
