@@ -23,7 +23,11 @@ async function accessToken() {
 
 async function call(method: string, path: string) {
   const res = await fetch(`${base}/admin/realms/${realm}${path}`, { method, headers: { Authorization: `Bearer ${await accessToken()}` } });
-  if (!res.ok && res.status !== 404) throw new Error(`Keycloak ${method} ${path.split("?")[0]}: ${res.status}`);
+  const where = `Keycloak ${method} ${path.split("?")[0]}`;
+  if (!res.ok && res.status !== 404) throw new Error(`${where}: ${res.status}`);
+  // A 404 from a proxy in front of Keycloak (e.g. /admin not routed) isn't JSON
+  if (res.status === 404 && !res.headers.get("content-type")?.includes("json"))
+    throw new Error(`${where}: 404 from something other than Keycloak (is /admin reachable at KEYCLOAK_URL?)`);
   return res;
 }
 
