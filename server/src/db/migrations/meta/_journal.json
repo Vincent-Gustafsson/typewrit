@@ -57,6 +57,13 @@
       "when": 1797233883495,
       "tag": "0007_metrics_timezone",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797253670359,
+      "tag": "0008_markdown_no_main_file",
+      "breakpoints": true
     }
   ]
 }

@@ -8,6 +8,9 @@ import { documents, presence, projects, type ProjectType } from "./db/schema.ts"
 import { roleIn } from "./projects.ts";
 import { compileNow, isCompiling, lastBuild, scheduleCompile, type CompileMessage } from "./compile.ts";
 
+// The file a new project starts with
+export const FIRST_FILE: Record<ProjectType, string> = { latex: "main.tex", typst: "main.typ", markdown: "main.md" };
+
 const templates: Record<ProjectType, string> = {
   latex: String.raw`\documentclass[a4paper]{article}
 \usepackage[T1]{fontenc}
@@ -78,7 +81,7 @@ export const collab = new Server<Context>({
     const files = document.getMap<Y.Text>("files");
     const [p] = await db.select().from(projects).where(eq(projects.id, documentName));
     if (!p) return;
-    if (!files.size) document.transact(() => files.set(p.mainFile, new Y.Text(templates[p.type])));
+    if (!files.size) document.transact(() => files.set(FIRST_FILE[p.type], new Y.Text(templates[p.type])));
     if (p.type !== "latex") return;
     latexDocs.add(documentName);
     if (!lastBuild(documentName)) compileNow(documentName, document, notifyAll(document), "open");
@@ -127,7 +130,7 @@ export async function projectFiles(projectId: string) {
     if (row) Y.applyUpdate(doc, row.state);
     else {
       const [p] = await db.select().from(projects).where(eq(projects.id, projectId));
-      if (p) doc.getMap("files").set(p.mainFile, new Y.Text(templates[p.type])); // never opened yet
+      if (p) doc.getMap("files").set(FIRST_FILE[p.type], new Y.Text(templates[p.type])); // never opened yet
     }
   }
   return [...doc.getMap<Y.Text | { blob: string; size: number }>("files").entries()];

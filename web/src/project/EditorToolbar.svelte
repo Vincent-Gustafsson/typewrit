@@ -63,8 +63,8 @@
   $: onToolbar = new Set([...snippetButtons.map(([, label]) => label), 'Inline math']);
   $: extra = kit.snippets.filter((s) => !onToolbar.has(s.label));
 
-  // How many fit: buttons are 40px, separators 17px; "…" always stays
-  const BUTTON = 40, SEP = 17;
+  // How many fit: buttons are 32px, separators 9px; "…" always stays
+  const BUTTON = 32, SEP = 9;
   let width = 0;
   $: shown = fit(width, items);
   $: hidden = items.slice(shown).filter((i): i is Item => i !== '|');
@@ -140,4 +140,6 @@
 
 <style>
   .toolbar { flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden; }
+  .toolbar :global(.bx--btn--icon-only) { width: 32px; height: 32px; min-height: 32px; }
+  .toolbar .sep { margin: 0 4px; }
 </style>

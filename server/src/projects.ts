@@ -5,14 +5,12 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Identity, User } from "./auth.ts";
-import { tellProject } from "./collab.ts";
+import { FIRST_FILE, tellProject } from "./collab.ts";
 import { db } from "./db/index.ts";
 import { PROJECT_TYPES, projectMembers, projects, type ProjectType } from "./db/schema.ts";
 import { blobPath, pdfPath, projectDir, safePath } from "./files.ts";
 
 export const projectsApi = new Hono<{ Variables: { identity: Identity; user: User } }>();
-
-const MAIN_FILE: Record<ProjectType, string> = { latex: "main.tex", typst: "main.typ", markdown: "main.md" };
 
 const columns = {
   id: projects.id,
@@ -71,7 +69,7 @@ projectsApi.post("/", async (c) => {
   const p = await db.transaction(async (tx) => {
     const [p] = await tx
       .insert(projects)
-      .values({ name, type, engine: type === "latex" ? "pdflatex" : null, mainFile: MAIN_FILE[type] })
+      .values({ name, type, engine: type === "latex" ? "pdflatex" : null, mainFile: type === "markdown" ? null : FIRST_FILE[type] })
       .returning();
     await tx.insert(projectMembers).values({ projectId: p.id, userId: user.id, role: "owner" });
     return p;
@@ -94,6 +92,8 @@ projectsApi.patch("/:id", async (c) => {
     set.name = name;
   }
   if (body.mainFile !== undefined) {
+    const [{ type }] = await db.select({ type: projects.type }).from(projects).where(eq(projects.id, id));
+    if (type === "markdown") return c.json({ error: "Markdown projects have no main file" }, 400);
     const file = typeof body.mainFile === "string" ? safePath(body.mainFile) : null;
     if (!file || file.length > 200) return c.json({ error: "not a valid file path" }, 400);
     set.mainFile = file;

@@ -65,7 +65,7 @@ export async function compileNow(id: string, doc: Y.Doc, notify: Notify, reason:
   notify({ type: "compiling" });
   try {
     const [project] = await db.select().from(projects).where(eq(projects.id, id));
-    if (!project || project.type !== "latex") return;
+    if (!project || project.type !== "latex" || !project.mainFile) return;
     const dir = projectDir(id);
     const files = doc.getMap<FileEntry>("files");
     await writeFiles(id, dir, files);
