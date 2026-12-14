@@ -13,7 +13,7 @@
 
   let source = $state(String.raw`\documentclass{article}
 \title{Lab 2: Step response}
-\author{You \and your lab partner}
+\author{You \and your co-author}
 \begin{document}
 \maketitle
 

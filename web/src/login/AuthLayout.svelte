@@ -17,7 +17,7 @@
 
     <div class="pitch">
       <h1>Writing reports can be <span class="gradient-text">fun.</span></h1>
-      <p>LaTeX in the browser, a live PDF next to your source, and your lab partners typing alongside you.</p>
+      <p>LaTeX in the browser, a live PDF next to your source, and your co-authors typing alongside you.</p>
     </div>
 
     <SkewedApp {theme} />
