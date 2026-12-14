@@ -15,6 +15,8 @@ export function safePath(path: string) {
 }
 // The last PDF that compiled; a failed compile leaves it, so the preview keeps it
 export const pdfPath = (id: string) => join(root, id, ".typewrit", "output.pdf");
+// The first page as a small PNG, shared by everyone in the project
+export const thumbPath = (id: string) => join(root, id, ".typewrit", "thumb.png");
 // Which files the last compile wrote, so files removed from the document go too
 export const manifestPath = (id: string) => join(root, id, ".typewrit", "files.json");
 // Downloaded things that can be fetched again (Typst packages and fonts)

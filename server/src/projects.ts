@@ -8,7 +8,8 @@ import type { Identity, User } from "./auth.ts";
 import { FIRST_FILE, storeSample, tellProject } from "./collab.ts";
 import { db } from "./db/index.ts";
 import { PROJECT_TYPES, projectMembers, projects, type ProjectType } from "./db/schema.ts";
-import { blobPath, pdfPath, projectDir, safePath } from "./files.ts";
+import { blobPath, pdfPath, projectDir, safePath, thumbPath } from "./files.ts";
+import { storeThumbnail } from "./thumbs.ts";
 
 export const projectsApi = new Hono<{ Variables: { identity: Identity; user: User } }>();
 
@@ -18,6 +19,8 @@ const columns = {
   type: projects.type,
   engine: projects.engine,
   mainFile: projects.mainFile,
+  thumbAt: projects.thumbAt,
+  excerpt: projects.excerpt,
   updatedAt: projects.updatedAt,
   role: projectMembers.role,
 };
@@ -78,7 +81,7 @@ projectsApi.post("/", async (c) => {
   });
   if (!owned) await storeSample(p.id, type);
   const { id, engine, mainFile, updatedAt } = p;
-  return c.json({ id, name, type, engine, mainFile, updatedAt, role: "owner", owner: user.name, members: 1 }, 201);
+  return c.json({ id, name, type, engine, mainFile, thumbAt: null, excerpt: null, updatedAt, role: "owner", owner: user.name, members: 1 }, 201);
 });
 
 // { name } and/or { mainFile }
@@ -140,6 +143,47 @@ projectsApi.get("/:id/pdf", async (c) => {
   const pdf = await readFile(pdfPath(id)).catch(() => null);
   if (!pdf) return c.json({ error: "not compiled yet" }, 404);
   return c.body(pdf, 200, { "Content-Type": "application/pdf", "Cache-Control": "no-store" });
+});
+
+// The same image for everyone in the project; the client's ?v=<thumbAt> changes when a new one is made
+projectsApi.get("/:id/thumbnail", async (c) => {
+  const id = c.req.param("id");
+  if (!(await roleIn(id, c.get("user").id))) return c.json({ error: "not found" }, 404);
+  const png = await readFile(thumbPath(id)).catch(() => null);
+  if (!png) return c.json({ error: "no thumbnail yet" }, 404);
+  return c.body(png, 200, { "Content-Type": "image/png", "Cache-Control": "private, max-age=31536000, immutable" });
+});
+
+// Typst: the browser draws page 1 and sends it (LaTeX thumbnails are made by the server, Markdown has an excerpt)
+projectsApi.put(
+  "/:id/thumbnail",
+  bodyLimit({ maxSize: 100 * 1024, onError: (c) => c.json({ error: "thumbnails can be at most 100 KB" }, 413) }),
+  async (c) => {
+    const id = c.req.param("id");
+    const role = await roleIn(id, c.get("user").id);
+    if (!role) return c.json({ error: "not found" }, 404);
+    if (role === "viewer") return c.json({ error: "you can only view this project" }, 403);
+    const [project] = await db.select({ type: projects.type }).from(projects).where(eq(projects.id, id));
+    if (project?.type !== "typst") return c.json({ error: "only Typst projects send their thumbnail" }, 400);
+    const png = new Uint8Array(await c.req.arrayBuffer());
+    if (png.length < 8 || ![0x89, 0x50, 0x4e, 0x47].every((b, i) => png[i] === b)) return c.json({ error: "not a PNG" }, 400);
+    return (await storeThumbnail(id, png)) ? c.body(null, 204) : c.json({ error: "too soon" }, 429);
+  },
+);
+
+// Markdown: the start of the text, drawn by the home page
+const lastExcerpt = new Map<string, number>();
+projectsApi.put("/:id/excerpt", async (c) => {
+  const id = c.req.param("id");
+  const role = await roleIn(id, c.get("user").id);
+  if (!role) return c.json({ error: "not found" }, 404);
+  if (role === "viewer") return c.json({ error: "you can only view this project" }, 403);
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  if (typeof body.text !== "string" || body.text.length > 1200) return c.json({ error: "text must be at most 1200 characters" }, 400);
+  if (Date.now() - (lastExcerpt.get(id) ?? 0) < 10_000) return c.json({ error: "too soon" }, 429);
+  lastExcerpt.set(id, Date.now());
+  await db.update(projects).set({ excerpt: body.text }).where(and(eq(projects.id, id), eq(projects.type, "markdown")));
+  return c.body(null, 204);
 });
 
 projectsApi.get("/:id/blobs/:blob", async (c) => {
