@@ -5,7 +5,7 @@
   import ImageIcon from 'carbon-icons-svelte/lib/Image.svelte';
 
   let { paths, current, mainFile, onopen, onclose }: {
-    paths: string[]; current: string; mainFile: string; onopen: (path: string) => void; onclose: () => void;
+    paths: string[]; current: string; mainFile: string | null; onopen: (path: string) => void; onclose: () => void;
   } = $props();
 
   let query = $state('');

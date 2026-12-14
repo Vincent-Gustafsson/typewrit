@@ -17,7 +17,7 @@
   export let projectId: string;
   export let files: Y.Map<unknown>;
   export let current: string;
-  export let mainFile: string;
+  export let mainFile: string | null;
   export let type: ProjectType;
   export let onopen: (path: string) => void;
   export let onmain: (path: string) => void;
@@ -273,7 +273,7 @@
     y = r.bottom;
     menuOpen = true;
   }
-  const canBeMain = (n?: Node) => !!n && !n.folder && n.path.toLowerCase().endsWith(`.${mainExt}`);
+  const canBeMain = (n?: Node) => type !== 'markdown' && !!n && !n.folder && n.path.toLowerCase().endsWith(`.${mainExt}`);
 </script>
 
 {#if collapsed}

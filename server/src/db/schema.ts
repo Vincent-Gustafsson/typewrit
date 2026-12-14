@@ -24,7 +24,7 @@ export const projects = pgTable(
     name: text("name").notNull(),
     type: text("type", { enum: PROJECT_TYPES }).notNull(),
     engine: text("engine", { enum: ["pdflatex", "xelatex", "lualatex"] }), // LaTeX only
-    mainFile: text("main_file").notNull(),
+    mainFile: text("main_file"), // not for Markdown
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -34,6 +34,7 @@ export const projects = pgTable(
       "projects_engine_check",
       sql`(${t.type} = 'latex' AND ${t.engine} IN ('pdflatex', 'xelatex', 'lualatex')) OR (${t.type} <> 'latex' AND ${t.engine} IS NULL)`,
     ),
+    check("projects_main_file_check", sql`(${t.type} = 'markdown') = (${t.mainFile} IS NULL)`),
   ],
 );
 

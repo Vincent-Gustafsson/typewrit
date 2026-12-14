@@ -18,6 +18,7 @@
   import ZoomIn from 'carbon-icons-svelte/lib/ZoomIn.svelte';
   import ZoomOut from 'carbon-icons-svelte/lib/ZoomOut.svelte';
   import FitToWidth from 'carbon-icons-svelte/lib/FitToWidth.svelte';
+  import Contrast from 'carbon-icons-svelte/lib/Contrast.svelte';
   import PdfView from './PdfView.svelte';
   import TypstView from './TypstView.svelte';
   import MarkdownView from './MarkdownView.svelte';
@@ -159,7 +160,7 @@
 
   const recompile = () => provider.sendStateless(JSON.stringify({ type: 'compile' }));
   // Errors belong to the file the log names; the old "! message" form names none: the main file
-  const fileOf = (e: LatexError) => e.file ?? project?.mainFile;
+  const fileOf = (e: LatexError) => e.file ?? project?.mainFile ?? undefined;
   $: fileErrors = errors.filter((e) => fileOf(e) === current);
   function where(e: LatexError) {
     const at = e.line ? `line ${e.line}` : e.line === null ? 'end of file' : '';
@@ -209,7 +210,7 @@
       if (e instanceof Y.Text) texts[path] = e.toString();
       else blobs[path] = (e as { blob: string }).blob;
     }
-    return { main: project!.mainFile, texts, blobs };
+    return { main: project!.mainFile!, texts, blobs };
   }
   async function typstCompile() {
     if (!engine || !files || !project) return;
@@ -247,7 +248,7 @@
     a.click();
   }
 
-  // Markdown preview: the open .md file, else the main file
+  // Markdown preview: the open .md file, else the last one shown, else the first
   let edits = 0; // bumped on every change inside the files, for the preview
   let editorTop = 1;
   let following = false;
@@ -255,7 +256,11 @@
     following = true;
     files.observeDeep(() => edits++);
   }
-  $: mdPath = languageOf(current) === 'markdown' ? current : (project?.mainFile ?? '');
+  let lastMd = '';
+  $: if (languageOf(current) === 'markdown') lastMd = current;
+  $: mdPath = languageOf(current) === 'markdown'
+    ? current
+    : files && changes >= 0 && files.has(lastMd) ? lastMd : ([...paths].sort().find((p) => languageOf(p) === 'markdown') ?? '');
   $: mdEntry = files && edits >= 0 && changes >= 0 ? files.get(mdPath) : undefined;
   $: mdSource = mdEntry instanceof Y.Text ? mdEntry.toString() : '';
   async function jumpTo(line: number) {
@@ -294,14 +299,15 @@
     files = provider.document.getMap('files');
     files.observe(() => changes++);
     const last = localStorage.getItem(`typewrit-open:${id}`);
-    current = last && files.has(last) ? last : project.mainFile;
+    current = last && files.has(last) ? last : (project.mainFile ?? [...files.keys()].sort()[0] ?? '');
   }
   $: entry = files && changes >= 0 ? files.get(current) : undefined;
   $: text = entry instanceof Y.Text ? entry : undefined;
   $: upload = entry && !(entry instanceof Y.Text) ? (entry as { blob: string; size: number }) : undefined;
   // The open file was deleted, here or by someone else
   $: if (files && changes >= 0 && current && !files.has(current)) {
-    const next = files.has(project!.mainFile) ? project!.mainFile : [...files.keys()].sort()[0];
+    const main = project?.mainFile;
+    const next = main && files.has(main) ? main : [...files.keys()].sort()[0];
     if (next) current = next;
   }
 
@@ -336,6 +342,13 @@
   $: treeCollapsed, saveTree();
 
   // Editor | preview: side and share, remembered
+  // Inverted pages ("dark PDF"): on screen only, never in Download or Print
+  let inverted = localStorage.getItem('typewrit-pdf-invert') === '1';
+  function toggleInvert() {
+    inverted = !inverted;
+    localStorage.setItem('typewrit-pdf-invert', inverted ? '1' : '0');
+  }
+
   let swapped = localStorage.getItem('typewrit-swapped') === '1';
   const editorShare = +(localStorage.getItem('typewrit-split') ?? 50);
   let split = swapped ? 100 - editorShare : editorShare; // the left pane's share
@@ -474,6 +487,8 @@
             <Button kind="ghost" size="field" iconOnly icon={ZoomIn} iconDescription="Zoom in" tooltipPosition="bottom" on:click={() => viewer.zoomBy(1.2)} />
             <Button kind="ghost" size="field" iconOnly icon={FitToWidth} iconDescription="Fit width" tooltipPosition="bottom"
               isSelected={fit} on:click={() => viewer.fitWidth()} />
+            <Button kind="ghost" size="field" iconOnly icon={Contrast} iconDescription={inverted ? 'Normal colours' : 'Invert colours'} tooltipPosition="bottom"
+              isSelected={inverted} on:click={toggleInvert} />
             <span class="sep"></span>
           {/if}
           <Button kind="ghost" size="field" iconOnly icon={Download} iconDescription="Download PDF" tooltipPosition="bottom"
@@ -486,7 +501,7 @@
           {compiling ? 'Compiling…' : 'Recompile'}
         </Button>
       </div>
-      <div class="body">
+      <div class="body" class:inverted>
         {#if latex}
           <PdfView bind:this={viewer} data={pdfData} bind:zoom bind:fit bind:pages />
         {:else}
@@ -586,6 +601,8 @@
   .fill { flex: 1; }
   .offline { flex: none; margin: 0 8px; color: var(--cds-text-helper); }
   .body { flex: 1; min-height: 0; position: relative; }
+  .body.inverted :global(.page) { background: #000; }
+  .body.inverted :global(.page > *) { filter: invert(1) hue-rotate(180deg); }
   .waiting { padding: 16px; }
   .tools { flex: 1; min-width: 0; display: flex; align-items: center; margin-left: 8px; overflow: hidden; }
   /* Recompile: the main button, the bar's full height, at its right end */

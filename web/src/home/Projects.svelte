@@ -134,13 +134,16 @@
     <div class="block">
       {#if action?.kind === 'create'}
         <div class="draft" role="group" use:focusInput on:keydown={onKey} on:focusout={onLeave}>
-          <TextInput hideLabel labelText="Project name" placeholder="Name it, e.g. Lab 2: Step response" bind:value={draft} maxlength={100} disabled={busy} />
+          <TextInput hideLabel labelText="Project name" placeholder="Name your project" bind:value={draft} maxlength={100} disabled={busy} />
           <div class="types">
             <ContentSwitcher size="sm" bind:selectedIndex={typeIndex}>
               {#each types as t}<Switch text={t.label} disabled={busy} />{/each}
             </ContentSwitcher>
           </div>
-          <span class="hint">Enter to create · Esc to cancel</span>
+          <div class="draft-actions">
+            <Button kind="ghost" size="field" on:click={() => (action = undefined)} disabled={busy}>Cancel</Button>
+            <Button size="field" icon={Add} on:click={submit} disabled={!valid || busy}>{busy ? 'Creating…' : 'Create project'}</Button>
+          </div>
         </div>
       {/if}
 
@@ -264,8 +267,8 @@
 
   .draft { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 16px; border-bottom: 1px solid var(--cds-border-subtle-01); }
   .draft :global(.bx--form-item) { flex: 1; min-width: 200px; max-width: 480px; }
+  .draft-actions { display: flex; gap: 8px; margin-left: auto; }
   .types { width: 312px; }
-  .hint { font-size: 12px; color: var(--cds-text-helper); white-space: nowrap; }
 
   .empty { padding: 64px 16px; text-align: center; }
   .empty h2 { font-size: 20px; line-height: 28px; font-weight: 400; }
