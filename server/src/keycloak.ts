@@ -15,7 +15,7 @@ async function accessToken() {
     method: "POST",
     body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: secret! }),
   });
-  if (!res.ok) throw new Error(`Keycloak token: ${res.status}`);
+  if (!res.ok) throw new Error(`Keycloak token: ${res.status} ${((await res.json().catch(() => ({}))) as { error?: string }).error ?? ""}`.trim());
   const body = (await res.json()) as { access_token: string; expires_in: number };
   token = { value: body.access_token, until: Date.now() + (body.expires_in - 30) * 1000 };
   return token.value;
@@ -27,11 +27,11 @@ async function call(method: string, path: string) {
   return res;
 }
 
-/** Deletes the Keycloak user with this id; false if the admin API is disabled */
-export async function deleteKeycloakUser(id: string) {
-  if (!keycloakAdmin) return false;
-  await call("DELETE", `/users/${encodeURIComponent(id)}`);
-  return true;
+/** Deletes the Keycloak user with this id */
+export async function deleteKeycloakUser(id: string): Promise<"deleted" | "not found" | "not configured"> {
+  if (!keycloakAdmin) return "not configured";
+  const res = await call("DELETE", `/users/${encodeURIComponent(id)}`);
+  return res.status === 404 ? "not found" : "deleted";
 }
 
 export type KeycloakUser = { id: string; username: string; createdTimestamp: number };
@@ -41,7 +41,7 @@ export async function providerUsers() {
   const all: KeycloakUser[] = [];
   for (let first = 0; ; first += 100) {
     const page = (await (await call("GET", `/users?briefRepresentation=true&first=${first}&max=100`)).json()) as KeycloakUser[];
-    all.push(...page.filter((u) => /^(google|github|facebook|dev)\./.test(u.username)));
+    all.push(...page.filter((u) => /^(google|github|dev)\./.test(u.username)));
     if (page.length < 100) return all;
   }
 }

@@ -31,8 +31,6 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-unset}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-unset}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-unset}
-      FACEBOOK_CLIENT_ID: ${FACEBOOK_CLIENT_ID:-unset}
-      FACEBOOK_CLIENT_SECRET: ${FACEBOOK_CLIENT_SECRET:-unset}
     volumes:
       - ./keycloak/import:/opt/keycloak/data/import:ro
     ports: ["127.0.0.1:8180:8080"]

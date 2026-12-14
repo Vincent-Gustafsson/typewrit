@@ -18,12 +18,13 @@ export async function deleteAccount(id: string) {
   if (!row) return null;
   closeConnections((projectId, userId) => userId === id || owned.includes(projectId));
   for (const p of owned) await rm(projectDir(p), { recursive: true, force: true });
-  let keycloak = false;
+  let keycloak: string;
   try {
     keycloak = await deleteKeycloakUser(id);
   } catch (e) {
-    console.error("account: Keycloak user not deleted:", id, e);
+    keycloak = (e as Error).message;
   }
+  if (keycloak !== "deleted") console.error(`account ${id}: Keycloak user ${keycloak}`);
   return { projects: owned.length, keycloak };
 }
 

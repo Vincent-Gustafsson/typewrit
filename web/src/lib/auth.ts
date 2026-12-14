@@ -1,6 +1,6 @@
 import { UserManager, type User } from 'oidc-client-ts';
 
-export type Provider = 'google' | 'github' | 'facebook' | 'dev';
+export type Provider = 'google' | 'github' | 'dev';
 
 // From /api/config, so one build works with any Keycloak
 export const config: {
