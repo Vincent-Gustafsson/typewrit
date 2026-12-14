@@ -1,8 +1,8 @@
 # typewrit.app on the friend's cluster (see deploy/README.md)
 
 # Written by CI (.github/workflows/build.yaml) on every build: keep these two lines as they are
-serverTag: "9c27c9a"
-webTag: "9c27c9a"
+serverTag: "116e36f"
+webTag: "116e36f"
 
 images:
   server: ghcr.io/vincent-gustafsson/typewrit-server
