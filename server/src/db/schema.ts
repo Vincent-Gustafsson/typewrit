@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigserial, boolean, check, customType, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, bigserial, boolean, check, customType, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });
 
@@ -10,6 +10,7 @@ export const users = pgTable("users", {
   tosVersion: integer("tos_version").notNull(),
   tosAcceptedAt: timestamp("tos_accepted_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastActiveAt: timestamp("last_active_at", { withTimezone: true }), // updated at most once a day
 });
 
 export const PROJECT_TYPES = ["latex", "typst", "markdown"] as const;
@@ -106,3 +107,95 @@ export const compiles = pgTable(
   },
   (t) => [index("compiles_started_idx").on(t.startedAt)],
 );
+
+// Metrics: feature usage, sent by the browser in batches (nothing sends any yet)
+export const events = pgTable(
+  "events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    props: jsonb("props"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("events_at_idx").on(t.at)],
+);
+
+// Metrics: one salt per period ("day:2026-12-14", "week:2026-12-14" (its Monday), "month:2026-12-01"), deleted when the period ends
+export const metricSalts = pgTable("metric_salts", {
+  period: text("period").primaryKey(),
+  salt: bytea("salt").notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+});
+
+// Metrics: active users per country and period, as hash(user id + the period's salt): anonymous once the salt is gone
+export const countrySeen = pgTable(
+  "country_seen",
+  {
+    period: text("period", { enum: ["day", "week", "month"] }).notNull(),
+    start: date("start").notNull(),
+    country: text("country").notNull(), // ISO 3166 code from Cloudflare, "XX" when unknown
+    hash: bytea("hash").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.period, t.start, t.country, t.hash] })],
+);
+
+// Metrics: sign-ups per country and month (users have no country)
+export const signupCountries = pgTable(
+  "signup_countries",
+  {
+    month: date("month").notNull(),
+    country: text("country").notNull(),
+    count: integer("count").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.month, t.country] })],
+);
+
+// Metrics: nightly size of each project (no foreign key: the history outlives the project)
+export const storageSamples = pgTable(
+  "storage_samples",
+  {
+    day: date("day").notNull(),
+    projectId: uuid("project_id").notNull(),
+    documentBytes: bigint("document_bytes", { mode: "number" }).notNull(),
+    blobBytes: bigint("blob_bytes", { mode: "number" }).notNull(),
+    diskBytes: bigint("disk_bytes", { mode: "number" }).notNull(), // its whole folder: uploads and LaTeX builds
+    files: integer("files").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.projectId] })],
+);
+
+// Metrics: one row per day (UTC), no user ids, kept forever. Activity columns are filled the next night
+// (rolledUpAt), storage columns by that day's sample.
+export const dailyStats = pgTable("daily_stats", {
+  day: date("day").primaryKey(),
+  usersTotal: integer("users_total"),
+  newUsers: integer("new_users"),
+  activeUsers: integer("active_users"), // from country_seen; null before it existed
+  editors: integer("editors"), // distinct users with an editor open
+  sessions: integer("sessions"),
+  sessionMinutesTotal: doublePrecision("session_minutes_total"),
+  sessionMinutesP50: doublePrecision("session_minutes_p50"),
+  sessionMinutesP95: doublePrecision("session_minutes_p95"),
+  projectsEdited: integer("projects_edited"),
+  projectsCollaborative: integer("projects_collaborative"), // two or more people that day
+  projectsTotal: integer("projects_total"),
+  projectsLatex: integer("projects_latex"),
+  projectsTypst: integer("projects_typst"),
+  projectsMarkdown: integer("projects_markdown"),
+  projectsCreated: integer("projects_created"),
+  compiles: integer("compiles"),
+  compilesFailed: integer("compiles_failed"),
+  compilesTimedOut: integer("compiles_timed_out"),
+  compilesRecompile: integer("compiles_recompile"),
+  compileMsP50: doublePrecision("compile_ms_p50"),
+  compileMsP95: doublePrecision("compile_ms_p95"),
+  compileMsMax: integer("compile_ms_max"),
+  compilePagesP50: doublePrecision("compile_pages_p50"),
+  events: integer("events"),
+  rolledUpAt: timestamp("rolled_up_at", { withTimezone: true }),
+  databaseBytes: bigint("database_bytes", { mode: "number" }),
+  filesBytes: bigint("files_bytes", { mode: "number" }), // PROJECTS_DIR, cache included
+  volumeBytes: bigint("volume_bytes", { mode: "number" }),
+  volumeFreeBytes: bigint("volume_free_bytes", { mode: "number" }),
+});

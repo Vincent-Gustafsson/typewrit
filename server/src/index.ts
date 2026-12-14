@@ -1,15 +1,18 @@
 import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { db, migrateDb, sql } from "./db/index.ts";
+import { eq } from "drizzle-orm";
 import { users } from "./db/schema.ts";
 import { TOS_VERSION, authenticated, findUser, requireUser, type Identity } from "./auth.ts";
 import { projectsApi } from "./projects.ts";
 import { typstApi } from "./typst.ts";
 import { invitesApi, sharingApi } from "./sharing.ts";
 import { closeStalePresence, collab } from "./collab.ts";
+import { countSignup, eventsApi, startJobs } from "./metrics.ts";
 
 await migrateDb();
 await closeStalePresence();
+startJobs();
 
 const app = new Hono();
 
@@ -50,10 +53,12 @@ api.post("/signup", async (c) => {
   if (!name || name.length > 80) return c.json({ error: "name must be 1 to 80 characters" }, 400);
   if (body.tosVersion !== TOS_VERSION) return c.json({ error: "accept the current terms" }, 400);
   const accepted = { tosVersion: TOS_VERSION, tosAcceptedAt: new Date() };
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.id, identity.sub));
   await db
     .insert(users)
     .values({ id: identity.sub, name, email: identity.email, ...accepted })
     .onConflictDoUpdate({ target: users.id, set: { name, email: identity.email, ...accepted } });
+  if (!existing) await countSignup(c.req.header("cf-ipcountry"));
   return c.json({ signedUp: true, user: { id: identity.sub, name } });
 });
 
@@ -62,6 +67,7 @@ api.route("/projects", projectsApi);
 api.route("/projects", sharingApi);
 api.route("/invites", invitesApi);
 api.route("/typst", typstApi);
+api.route("/events", eventsApi);
 
 app.route("/", api);
 
