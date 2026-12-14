@@ -5,6 +5,9 @@
   import { Splitter, Button, InlineLoading, InlineNotification, Link, HeaderGlobalAction, UserAvatarGroup, UserAvatar } from 'carbon-components-svelte';
   import Share from 'carbon-icons-svelte/lib/Share.svelte';
   import Loading from './Loading.svelte';
+  import { opening } from '../lib/session';
+  import { pageOnePng } from '../lib/thumbnail';
+  import { isExternal, resolvePath } from '../lib/markdown';
   import DocumentDownload from 'carbon-icons-svelte/lib/DocumentDownload.svelte';
   import ShareDialog from './ShareDialog.svelte';
   import { colorOf, hexOf, initialsOf, type Presence } from '../lib/people';
@@ -229,13 +232,73 @@
     } else {
       errors = r.diagnostics.filter((d) => d.error).map((d) => ({ msg: d.msg, file: d.file ?? d.where, line: d.line, col: d.col, endLine: d.endLine, endCol: d.endCol }));
       log = r.diagnostics.map(formatDiagnostic).join('\n');
-      if (r.svg) svg = r.svg;
+      if (r.svg) {
+        svg = r.svg;
+        queueThumbnail(r.svg);
+      }
     }
     if (typstAgain) {
       typstAgain = false;
       typstCompile();
     }
   }
+  // The project's thumbnail (shared by everyone): sent after the first render if there is none yet, then a while after edits stop
+  let thumbSource: string | undefined;
+  let thumbTimer: ReturnType<typeof setTimeout> | undefined;
+  let renders = 0;
+  function queueThumbnail(source: string) {
+    if (viewOnly || !project) return;
+    const first = ++renders === 1;
+    if (first && project.thumbAt) return;
+    thumbSource = source;
+    clearTimeout(thumbTimer);
+    thumbTimer = setTimeout(sendThumbnail, first ? 1500 : 20_000);
+  }
+  async function sendThumbnail() {
+    clearTimeout(thumbTimer);
+    const source = thumbSource;
+    thumbSource = undefined;
+    if (!source) return;
+    try {
+      const png = await pageOnePng(source);
+      if (png) await api(`/projects/${id}/thumbnail`, { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: png });
+    } catch { /* the card keeps its last thumbnail */ }
+  }
+  onDestroy(() => void sendThumbnail());
+
+  // Markdown: the start of the first .md file, drawn as the thumbnail
+  let excerptTimer: ReturnType<typeof setTimeout> | undefined;
+  let excerptSent: string | null | undefined;
+  let excerptWatching = false;
+  function mdExcerpt() {
+    const path = [...files!.keys()].sort().find((p) => languageOf(p) === 'markdown');
+    const e = path ? files!.get(path) : undefined;
+    if (!path || !(e instanceof Y.Text)) return '';
+    // Images of the project become blob:<hash>, which the home page can fetch without knowing the files
+    return e.toString().trim().slice(0, 600).replace(/(!\[[^\]]*\]\()([^)\s]+)/g, (m, start, src) => {
+      const f = isExternal(src) ? undefined : files!.get(resolvePath(path, src));
+      return f && !(f instanceof Y.Text) ? `${start}blob:${(f as { blob: string }).blob}` : m;
+    });
+  }
+  async function sendExcerpt() {
+    clearTimeout(excerptTimer);
+    if (!files || viewOnly || !project) return;
+    const text = mdExcerpt();
+    if (text === (excerptSent ?? '')) return;
+    excerptSent = text;
+    try { await api(`/projects/${id}/excerpt`, json('PUT', { text })); } catch { /* the card keeps the last one */ }
+  }
+  $: if (markdown && files && project && !viewOnly && !excerptWatching) {
+    excerptWatching = true;
+    excerptSent = project.excerpt;
+    excerptTimer = setTimeout(sendExcerpt, 1500);
+    files.observeDeep(() => {
+      clearTimeout(excerptTimer);
+      excerptTimer = setTimeout(sendExcerpt, 20_000);
+    });
+  }
+  onDestroy(() => void sendExcerpt());
+
   // Download and Print make the PDF only when asked
   let exporting = false;
   async function typstPdf(then: 'download' | 'print') {
@@ -354,7 +417,7 @@
       { target: () => document.querySelector('.preview-pane'), title: 'Live preview', text: preview },
       { target: () => [...document.querySelectorAll('#header-tools button')].find((b) => b.textContent?.trim() === 'Share'), title: 'Write together',
         text: p.role === 'owner'
-          ? 'Invite classmates with a link. You see each other\'s cursors as you type.'
+          ? 'Invite your co-authors with a link. You see each other\'s cursors as you type.'
           : 'See who\'s in this project. Everyone\'s cursor shows up as they type.' },
     ];
   }
@@ -439,13 +502,14 @@
   }
   // Full-screen loading screen: always at least a moment (the same for every type), Typst until its first preview
   let minShown = false;
+  opening.set(undefined);
   let gaveUp = false;
   let slowTypst = false;
   const timers = [setTimeout(() => (minShown = true), 800), setTimeout(() => (gaveUp = true), 45_000), setTimeout(() => (slowTypst = true), 2500)];
   onDestroy(() => timers.forEach(clearTimeout));
   $: ready = !!files && (project?.type !== 'typst' || !!svg || errors.length > 0);
   $: loadingScreen = !notFound && !(minShown && (ready || gaveUp));
-  $: loadingText = !files ? 'Opening your project…' : typst ? 'Starting the Typst compiler…' : 'Almost there…';
+  $: loadingText = typst && files ? 'Starting the Typst compiler…' : 'Loading project…';
   $: loadingNote = typst && files && slowTypst ? 'The first time it downloads the compiler. After that it\'s cached.' : '';
 
   $: latex = project?.type === 'latex';

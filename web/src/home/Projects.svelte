@@ -1,18 +1,29 @@
 <script lang="ts">
   import {
-    DataTable, DataTableSkeleton, Search, Button, OverflowMenu, OverflowMenuItem, Modal, TextInput, InlineNotification,
-    ContentSwitcher, Switch,
+    Search, Button, OverflowMenu, OverflowMenuItem, Modal, TextInput, InlineNotification,
+    Dropdown,
   } from 'carbon-components-svelte';
   import Add from 'carbon-icons-svelte/lib/Add.svelte';
+  import Grid from 'carbon-icons-svelte/lib/Grid.svelte';
+  import List from 'carbon-icons-svelte/lib/List.svelte';
+  import ArrowUp from 'carbon-icons-svelte/lib/ArrowUp.svelte';
+  import ArrowDown from 'carbon-icons-svelte/lib/ArrowDown.svelte';
+  import UserMultiple from 'carbon-icons-svelte/lib/UserMultiple.svelte';
+  import Thumb from './Thumb.svelte';
+  import TypeIcon from '../lib/TypeIcon.svelte';
   import Welcome from './Welcome.svelte';
+  import { openProject } from '../lib/session';
   import ShareDialog from '../project/ShareDialog.svelte';
   import { api, json, type Project, type ProjectType } from '../lib/api';
   import { downloadZip } from '../lib/download';
+  import Footer from '../Footer.svelte';
 
   export let user: { id: string; name: string };
   $: name = user.name;
   export let welcome: boolean;
   let introDone = !welcome;
+  let settled = false;
+  $: if (projects && !settled) setTimeout(() => (settled = true), 1200);
 
   let projects: Project[] | undefined;
   let error = '';
@@ -31,27 +42,34 @@
     if (days < 365) return n(Math.floor(days / 30), 'month');
     return n(Math.floor(days / 365), 'year');
   }
-  const types: { type: ProjectType; label: string }[] = [
-    { type: 'latex', label: 'LaTeX' },
-    { type: 'typst', label: 'Typst' },
-    { type: 'markdown', label: 'Markdown' },
+  const types: { type: ProjectType; label: string; hint: string }[] = [
+    { type: 'latex', label: 'LaTeX', hint: 'The classic. Compiled on our server into a PDF.' },
+    { type: 'typst', label: 'Typst', hint: 'LaTeX quality with a source you can read. Compiled in your browser into a PDF.' },
+    { type: 'markdown', label: 'Markdown', hint: 'Notes and quick write-ups. The preview is a web page, no PDF.' },
   ];
   const typeLabel = (t: ProjectType) => types.find((x) => x.type === t)!.label;
 
-  const headers = [
-    { key: 'name', value: 'Name', width: '50%', sort: (a: unknown, b: unknown) => String(a).localeCompare(String(b), 'en', { sensitivity: 'base' }) },
-    { key: 'owner', value: 'Owner', width: '22%', sort: false },
-    { key: 'updatedAt', value: 'Last edited', width: '20%' },
-    { key: 'actions', empty: true, width: '8%', sort: false },
-  ] as const;
-  let sortKey: 'name' | 'updatedAt' | null = 'updatedAt';
-  let sortDirection: 'ascending' | 'descending' | 'none' = 'descending';
+  let sortDirection: 'ascending' | 'descending' = 'descending'; // newest first
   let query = '';
   $: q = query.trim().toLowerCase();
+
+  // Thumbnails or a list, remembered
+  let view: 'grid' | 'list' = localStorage.getItem('typewrit-home-view') === 'list' ? 'list' : 'grid';
+  const setView = (v: 'grid' | 'list') => { view = v; localStorage.setItem('typewrit-home-view', v); };
+  const owners = [{ id: 'any', text: 'Owned by anyone' }, { id: 'me', text: 'Owned by me' }, { id: 'others', text: 'Owned by others' }];
+  let ownerFilter = 'any';
+
   $: rows = (projects ?? [])
     .map((p) => ({ ...p, owner: p.role === 'owner' ? 'You' : (p.owner ?? '') }))
+    .filter((p) => ownerFilter === 'any' || (ownerFilter === 'me') === (p.role === 'owner'))
     .filter((p) => !q || `${p.name} ${p.owner}`.toLowerCase().includes(q));
+  $: cards = [...rows].sort((a, b) => (Date.parse(a.updatedAt) - Date.parse(b.updatedAt)) * (sortDirection === 'ascending' ? 1 : -1));
   const byId = (id: string) => projects!.find((p) => p.id === id)!;
+  function open(e: MouseEvent, row: { id: string; name: string }) {
+    if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    openProject(row.id, row.name);
+  }
   const others = (p: Project) => Math.max(0, (p.members ?? 1) - 1);
 
   let action: { kind: 'create' | 'rename' | 'delete' | 'leave'; project?: Project } | undefined;
@@ -61,13 +79,14 @@
   $: if (!shareOpen) sharing = undefined;
   const gone = (id: string) => (projects = projects?.filter((p) => p.id !== id));
   let draft = '';
-  let typeIndex = 0;
+  let typeId: ProjectType = 'latex';
   let busy = false;
   $: valid = draft.trim().length >= 1 && draft.trim().length <= 100;
 
   function start(kind: 'create' | 'rename' | 'delete' | 'leave', project?: Project) {
     action = { kind, project };
     draft = kind === 'rename' ? project!.name : '';
+    if (kind === 'create') typeId = 'latex';
     error = '';
   }
   function focusInput(node: HTMLElement) {
@@ -84,7 +103,6 @@
   function onLeave(e: FocusEvent) {
     if (!action || busy || (e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) return;
     if (action.kind === 'rename') submit();
-    else if (action.kind === 'create' && !draft.trim()) action = undefined;
   }
 
   async function submit() {
@@ -94,7 +112,7 @@
     try {
       const { kind, project } = action;
       if (kind === 'create') {
-        const p = await api<Project>('/projects', json('POST', { name: draft.trim(), type: types[typeIndex].type }));
+        const p = await api<Project>('/projects', json('POST', { name: draft.trim(), type: typeId }));
         projects = [p, ...(projects ?? [])];
       } else if (kind === 'rename') {
         const p = await api<Project>(`/projects/${project!.id}`, json('PATCH', { name: draft.trim() }));
@@ -115,92 +133,171 @@
   }
 </script>
 
+{#snippet menu(row: Project)}
+  <OverflowMenu flipped iconDescription="Project actions">
+    {#if row.role !== 'viewer'}<OverflowMenuItem text="Rename" on:click={() => start('rename', byId(row.id))} />{/if}
+    <OverflowMenuItem text="Share" on:click={() => { sharing = byId(row.id); shareOpen = true; }} />
+    <OverflowMenuItem text="Download project (.zip)" on:click={() => downloadZip(row.id, row.name).catch((e) => (error = String(e)))} />
+    {#if row.role === 'owner'}
+      <OverflowMenuItem danger text="Delete" on:click={() => start('delete', byId(row.id))} />
+    {:else}
+      <OverflowMenuItem danger text="Leave" on:click={() => start('leave', byId(row.id))} />
+    {/if}
+  </OverflowMenu>
+{/snippet}
+
 <main class="home">
-  <div>
+  <div class="greeting" class:drop={!welcome}>
     <Welcome {name} animate={welcome} ondone={() => (introDone = true)} />
-    <p class="motto follow" class:waiting={!introDone} class:enter={welcome}>Writing reports can be fun.</p>
   </div>
 
   <section class="follow" class:waiting={!introDone} class:enter={welcome}>
-    {#if error && action?.kind !== 'delete' && action?.kind !== 'leave'}
-      <InlineNotification kind="error" lowContrast title="Something went wrong" subtitle={error} on:close={() => (error = '')} />
+    {#if error && action?.kind !== 'create' && action?.kind !== 'delete' && action?.kind !== 'leave'}
+      <div class="notice"><InlineNotification kind="error" lowContrast title="Something went wrong" subtitle={error} on:close={() => (error = '')} /></div>
     {/if}
 
-    <div class="toolbar">
-      <div class="search"><Search size="lg" placeholder="Search projects" labelText="Search projects" bind:value={query} /></div>
-      <Button class="btn-main" icon={Add} on:click={() => start('create')} disabled={action?.kind === 'create'}>New project</Button>
-    </div>
+    {#if !projects && !error}<div class="reserve"></div>{/if}
 
-    <div class="block">
-      {#if action?.kind === 'create'}
-        <div class="draft" role="group" use:focusInput on:keydown={onKey} on:focusout={onLeave}>
-          <TextInput hideLabel labelText="Project name" placeholder="Name your project" bind:value={draft} maxlength={100} disabled={busy} />
-          <div class="types">
-            <ContentSwitcher size="sm" bind:selectedIndex={typeIndex}>
-              {#each types as t}<Switch text={t.label} disabled={busy} />{/each}
-            </ContentSwitcher>
-          </div>
-          <div class="draft-actions">
-            <Button kind="ghost" size="field" on:click={() => (action = undefined)} disabled={busy}>Cancel</Button>
-            <Button size="field" icon={Add} on:click={submit} disabled={!valid || busy}>{busy ? 'Creating…' : 'Create project'}</Button>
-          </div>
+    {#if projects?.length}
+      <div class="toolbar" class:drop={!welcome}>
+        <div class="search"><Search size="lg" placeholder="Search projects" labelText="Search projects" bind:value={query} /></div>
+        <Button class="btn-blue" icon={Add} on:click={() => start('create')}>New project</Button>
+      </div>
+    {/if}
+
+    {#if projects?.length}
+      <div class="listhead" class:drop={!welcome}>
+        <h2>Projects</h2>
+        <div class="pick"><Dropdown type="inline" size="sm" hideLabel labelText="Owner" items={owners} bind:selectedId={ownerFilter} /></div>
+        <button class="edited-head" on:click={() => (sortDirection = sortDirection === 'ascending' ? 'descending' : 'ascending')}
+          title={sortDirection === 'descending' ? 'Newest first' : 'Oldest first'}>
+          Last edited <svelte:component this={sortDirection === 'descending' ? ArrowDown : ArrowUp} size={16} />
+        </button>
+        <div class="tools">
+          <Button kind="ghost" size="field" iconDescription={view === 'grid' ? 'List view' : 'Thumbnail view'} tooltipPosition="bottom" tooltipAlignment="end"
+            icon={view === 'grid' ? List : Grid} on:click={() => setView(view === 'grid' ? 'list' : 'grid')} />
         </div>
-      {/if}
+      </div>
+    {/if}
 
+    <div class="block" class:grid={view === 'grid'} class:fresh={!settled}>
       {#if !projects}
-        {#if !error}<DataTableSkeleton showHeader={false} showToolbar={false} columns={4} rows={4} />{/if}
+        {#if !error}
+          {#if view === 'grid'}
+            <ul class="cards skeleton" aria-hidden="true">
+              {#each [0, 1, 2, 3, 4, 5, 6, 7] as i}
+                <li class="card"><div class="preview"><span class="paper"></span></div><div class="meta"><i class="sq"></i><div class="info"><i class="bar"></i><i class="bar short"></i></div></div></li>
+              {/each}
+            </ul>
+          {:else}
+            <div class="list skeleton" aria-hidden="true">
+              {#each [0, 1, 2, 3, 4] as i}
+                <div class="item"><i class="sq"></i><i class="bar"></i><i class="bar short"></i><i class="bar short"></i></div>
+              {/each}
+            </div>
+          {/if}
+        {/if}
       {:else if projects.length === 0}
-        {#if action?.kind !== 'create'}
-          <div class="empty">
-            <h2>No projects yet</h2>
-            <p>Create your first project with New project, or ask someone to share one with you.</p>
+        <div class="empty">
+          <div class="stack" aria-hidden="true"><i></i><i></i><i><b></b><b></b><b></b><b></b></i></div>
+          <h2>No projects yet</h2>
+          <p>Create your first project and we'll start you off with a sample report. Or ask someone to share one with you.</p>
+          <Button class="btn-blue" icon={Add} on:click={() => start('create')}>Create your first project</Button>
+        </div>
+      {:else}
+        {#if view === 'grid'}
+          <ul class="cards">
+            {#each cards as row, i (row.id)}
+              <li class="card" style:--i={Math.min(i, 12)}>
+                <a class="preview" href="/p/{row.id}" on:click={(e) => open(e, row)} tabindex="-1" aria-hidden="true"><Thumb id={row.id} thumbAt={row.thumbAt} excerpt={row.excerpt} /></a>
+                <div class="meta">
+                  <TypeIcon type={row.type} />
+                  <div class="info">
+                    {#if action?.kind === 'rename' && action.project?.id === row.id}
+                      <div class="rename" role="group" use:focusInput on:keydown={onKey} on:focusout={onLeave}>
+                        <TextInput hideLabel size="sm" labelText="Project name" bind:value={draft} maxlength={100} disabled={busy} />
+                      </div>
+                    {:else}
+                      <a class="name" href="/p/{row.id}" on:click={(e) => open(e, row)}>{row.name}</a>
+                    {/if}
+                    <div class="when">
+                      {#if others(byId(row.id))}
+                        {@const n = others(byId(row.id))}
+                        <span class="people" title="{n} collaborator{n === 1 ? '' : 's'}"><UserMultiple size={16} /></span>
+                      {/if}
+                      {row.role === 'owner' ? '' : `${row.owner} · `}{ago(row.updatedAt)}
+                    </div>
+                  </div>
+                  {@render menu(row)}
+                </div>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <div class="list">
+            {#each cards as row, i (row.id)}
+              <div class="item" style:--i={Math.min(i, 12)}>
+                <TypeIcon type={row.type} />
+                <div class="title">
+                  {#if action?.kind === 'rename' && action.project?.id === row.id}
+                    <div class="rename" role="group" use:focusInput on:keydown={onKey} on:focusout={onLeave}>
+                      <TextInput hideLabel size="sm" labelText="Project name" bind:value={draft} maxlength={100} disabled={busy} />
+                    </div>
+                  {:else}
+                    <a class="name" href="/p/{row.id}" on:click={(e) => open(e, row)}>{row.name}</a>
+                  {/if}
+                  {#if others(byId(row.id))}
+                    {@const n = others(byId(row.id))}
+                    <span class="people" title="{n} collaborator{n === 1 ? '' : 's'}"><UserMultiple size={20} /></span>
+                  {/if}
+                </div>
+                <span class="owner">{row.owner || '–'}</span>
+                <span class="edited">{ago(row.updatedAt)}</span>
+                {@render menu(row)}
+              </div>
+            {/each}
           </div>
         {/if}
-      {:else}
-        <DataTable sortable {headers} {rows} bind:sortKey bind:sortDirection>
-          <svelte:fragment slot="cell" let:row let:cell>
-            {#if cell.key === 'name'}
-              {#if action?.kind === 'rename' && action.project?.id === row.id}
-                <div class="rename" role="group" use:focusInput on:keydown={onKey} on:focusout={onLeave}>
-                  <TextInput hideLabel size="sm" labelText="Project name" bind:value={draft} maxlength={100} disabled={busy} />
-                </div>
-              {:else}
-                <a class="name" href="/p/{row.id}">{row.name}</a>
-              {/if}
-              <div class="type">{typeLabel(row.type)}</div>
-            {:else if cell.key === 'owner'}
-              <span class="owner">
-                {cell.value}
-                {#if others(byId(row.id))}
-                  {@const n = others(byId(row.id))}
-                  <span class="more" title="{n} collaborator{n === 1 ? '' : 's'}" aria-label="{n} collaborator{n === 1 ? '' : 's'}">+{n}</span>
-                {/if}
-              </span>
-            {:else if cell.key === 'updatedAt'}
-              <span class="edited">{ago(cell.value)}</span>
-            {:else if cell.key === 'actions'}
-              <OverflowMenu flipped iconDescription="Project actions">
-                {#if row.role !== 'viewer'}<OverflowMenuItem text="Rename" on:click={() => start('rename', byId(row.id))} />{/if}
-                <OverflowMenuItem text="Share" on:click={() => { sharing = byId(row.id); shareOpen = true; }} />
-                <OverflowMenuItem text="Download project (.zip)" on:click={() => downloadZip(row.id, row.name).catch((e) => (error = String(e)))} />
-                {#if row.role === 'owner'}
-                  <OverflowMenuItem danger text="Delete" on:click={() => start('delete', byId(row.id))} />
-                {:else}
-                  <OverflowMenuItem danger text="Leave" on:click={() => start('leave', byId(row.id))} />
-                {/if}
-              </OverflowMenu>
-            {/if}
-          </svelte:fragment>
-        </DataTable>
-        {#if !rows.length}<p class="none">No project matches "{query}".</p>{/if}
+        {#if !rows.length}<p class="none">{q ? `No project matches "${query}".` : 'No projects match this filter.'}</p>{/if}
       {/if}
     </div>
   </section>
 </main>
 
+<Footer />
+
 {#if sharing}
   <ShareDialog bind:open={shareOpen} projectId={sharing.id} projectName={sharing.name} me={user} role={sharing.role}
     onleft={() => { if (sharing) gone(sharing.id); shareOpen = false; }} />
+{/if}
+
+{#if action?.kind === 'create'}
+  <Modal
+    open
+    size="sm"
+    class="modal-blue"
+    modalHeading="New project"
+    primaryButtonText={busy ? 'Creating…' : 'Create project'}
+    secondaryButtonText="Cancel"
+    primaryButtonDisabled={!valid || busy}
+    selectorPrimaryFocus="#new-project-name"
+    on:submit={submit}
+    on:click:button--secondary={() => (action = undefined)}
+    on:close={() => (action = undefined)}
+  >
+    <TextInput id="new-project-name" labelText="Name" placeholder="Name your project" bind:value={draft} maxlength={100} disabled={busy}
+      on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }} />
+    <div class="format">
+      <div class="type-pick">
+        <Dropdown labelText="Type" items={types.map((t) => ({ id: t.type, text: t.label }))} bind:selectedId={typeId} let:item>
+          <span class="option"><TypeIcon type={item.id as ProjectType} size={20} />{item.text}</span>
+        </Dropdown>
+        <span class="current" aria-hidden="true"><TypeIcon type={typeId as ProjectType} size={20} /></span>
+      </div>
+      <p class="hint">{types.find((t) => t.type === typeId)?.hint}</p>
+    </div>
+    {#if error}<InlineNotification kind="error" lowContrast hideCloseButton title="Didn't work" subtitle={error} />{/if}
+  </Modal>
 {/if}
 
 {#if action?.kind === 'delete' || action?.kind === 'leave'}
@@ -224,55 +321,106 @@
 {/if}
 
 <style>
-  .home { max-width: 1056px; margin: 0 auto; padding: 32px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
-  .motto { margin-top: 4px; color: var(--cds-text-secondary); }
+  .home { min-height: calc(100vh - 48px); max-width: 1056px; margin: 0 auto; padding: 32px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
 
   .follow.waiting { visibility: hidden; }
   .follow.enter:not(.waiting) { animation: follow .5s cubic-bezier(.2, .8, .2, 1) backwards; }
   section.follow.enter:not(.waiting) { animation-delay: .1s; }
-  @keyframes follow { from { opacity: 0; transform: translateY(12px); } }
+  @keyframes follow { from { opacity: 0; transform: translateY(-12px); } }
+  .drop { animation: drop .5s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .toolbar.drop { animation-delay: .06s; }
+  .listhead.drop { animation-delay: .12s; }
+  @keyframes drop { from { opacity: 0; transform: translateY(-14px); } }
 
+  .notice { display: flex; justify-content: center; }
+  .notice :global(.bx--inline-notification) { margin: 0 0 24px; }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
-  .search { flex: 0 1 33.333%; min-width: 240px; }
+  .search { flex: 0 1 280px; min-width: 200px; }
   .search :global(.bx--search-input) { background: var(--cds-layer-01); }
 
-  .block { background: var(--cds-background); box-shadow: var(--surface-shadow); }
-  .block :global(.bx--data-table-container) { padding: 0; background: none; min-width: 560px; }
-  .block :global(.bx--data-table), .block :global(.bx--data-table thead), .block :global(.bx--data-table tbody) { background: none; }
-  .block :global(.bx--table-sort) { justify-content: flex-start; gap: 8px; }
-  .block :global(.bx--table-sort__icon), .block :global(.bx--table-sort__icon-unsorted) { fill: var(--cds-text-helper); margin-left: 0; }
-  .block :global(.bx--data-table thead tr th) {
-    background: none; height: 48px; font-weight: 600; color: var(--cds-text-primary);
-    border-bottom: 1px solid var(--cds-border-subtle-01);
-  }
-  .block :global(.bx--data-table thead .bx--table-sort) { background: none; height: 48px; font-weight: 600; }
-  .block :global(.bx--data-table thead .bx--table-sort:hover) { background: var(--cds-layer-hover-01); }
-  .block :global(.bx--data-table thead .bx--table-header-label) { font-weight: 600; }
-  .block :global(.bx--data-table tbody tr) { background: none; }
-  .block :global(.bx--data-table tbody tr td) {
-    background: none; padding: 16px; vertical-align: top; border-top: 1px solid var(--cds-border-subtle-01); border-bottom: 0;
-    color: var(--cds-text-secondary);
-  }
-  .block :global(.bx--data-table tbody tr:hover td) { background: var(--cds-layer-01); }
-  .block :global(.bx--data-table tbody tr td:last-child) { padding: 0; text-align: right; }
-  .block :global(.bx--overflow-menu) { width: 48px; height: 48px; }
+  .listhead, .item { --cols: 40px minmax(0, 1fr) 168px 150px 96px; display: grid; grid-template-columns: var(--cols); align-items: center; gap: 0 12px; padding-left: 12px; }
+  .listhead { min-height: 56px; margin-bottom: 8px; }
+  .listhead h2 { grid-column: 1 / 3; font-size: 16px; font-weight: 600; line-height: 24px; }
+  .pick :global(.bx--dropdown) { background: none; }
+  .edited-head { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--cds-text-primary); cursor: pointer; }
+  .edited-head:hover { text-decoration: underline; }
+  .pick :global(.bx--list-box__field) { padding-left: 0; }
+  .pick :global(.bx--list-box__label) { font-size: 14px; font-weight: 600; color: var(--cds-text-primary); }
+  .tools { display: flex; justify-content: flex-end; }
+  .tools :global(.bx--btn--ghost) { color: var(--cds-icon-secondary); }
 
+  .block { background: var(--cds-background); box-shadow: var(--surface-shadow); }
+  .block.grid { background: none; box-shadow: none; }
+
+  .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)); gap: 24px 20px; }
+  .card { display: flex; flex-direction: column; background: var(--cds-background); box-shadow: var(--surface-shadow); transition: box-shadow .15s; }
+  .card:hover, .card:focus-within { box-shadow: 0 0 0 2px var(--cds-focus), var(--surface-shadow); }
+  .preview { display: block; border-bottom: 1px solid var(--cds-border-subtle-01); background: #fff; }
+  .meta { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0 12px 12px; }
+  .meta :global(.type-icon) { margin-top: 2px; }
+  .info { flex: 1; min-width: 0; }
+  .info .name { display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .when { display: flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 12px; color: var(--cds-text-helper); }
+  .people { display: inline-flex; color: var(--cds-icon-secondary); }
+  .meta :global(.bx--overflow-menu) { width: 40px; height: 40px; flex: none; }
+  .block:not(.grid) { box-shadow: none; background: none; }
+  .list { border-top: 1px solid var(--cds-border-subtle-01); }
+  .item { border-bottom: 1px solid var(--cds-border-subtle-01); }
+  .item { min-height: 56px; }
+  .item:hover { background: var(--cds-layer-hover-01); }
+  .item .title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .item .name { line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .item .owner, .item .edited { font-size: 14px; color: var(--cds-text-secondary); }
+  .item :global(.bx--overflow-menu) { width: 48px; height: 48px; justify-self: end; }
   .name { font-weight: 600; color: var(--cds-text-primary); text-decoration: none; overflow-wrap: anywhere; }
   .name:hover { text-decoration: underline; }
-  .type { margin-top: 4px; font-size: 12px; color: var(--cds-text-helper); }
-  .owner { display: inline-flex; align-items: center; gap: 8px; }
-  .more { font-size: 12px; color: var(--cds-text-helper); }
   .rename { max-width: 400px; }
   .none { padding: 16px; color: var(--cds-text-secondary); }
 
-  .draft { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 16px; border-bottom: 1px solid var(--cds-border-subtle-01); }
-  .draft :global(.bx--form-item) { flex: 1; min-width: 200px; max-width: 480px; }
-  .draft-actions { display: flex; gap: 8px; margin-left: auto; }
-  .types { width: 312px; }
 
-  .empty { padding: 64px 16px; text-align: center; }
-  .empty h2 { font-size: 20px; line-height: 28px; font-weight: 400; }
-  .empty p { max-width: 400px; margin: 8px auto 0; color: var(--cds-text-secondary); }
+  .fresh .card, .fresh .item { animation: rise .4s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(150ms + var(--i) * 35ms); }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 
-  @media (prefers-reduced-motion: reduce) { .follow.enter:not(.waiting) { animation: none; } }
+  .skeleton { animation: skel-in .3s .25s backwards; }
+  @keyframes skel-in { from { opacity: 0; } }
+  .skeleton .card:hover { box-shadow: var(--surface-shadow); }
+  .skeleton .paper { display: block; height: 242px; background: var(--cds-layer-01); }
+  .skeleton .sq { width: 20px; height: 20px; background: var(--cds-layer-accent-01); }
+  .skeleton .bar { display: block; height: 10px; background: var(--cds-layer-accent-01); }
+  .reserve { height: 136px; }
+  .skeleton .info { display: flex; flex-direction: column; gap: 8px; padding: 4px 12px 0 0; }
+  .skeleton .short { width: 55%; }
+  .skeleton .item { grid-template-columns: 40px minmax(0, 1fr) 168px 150px 96px; }
+  .skeleton .item .bar { width: 50%; }
+  .skeleton .item .short { width: 60px; }
+  .skeleton .paper, .skeleton .sq, .skeleton .bar { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .55; } }
+
+  .format { margin-top: 24px; }
+  .type-pick { position: relative; }
+  .type-pick .current { position: absolute; left: 16px; bottom: 10px; display: flex; pointer-events: none; }
+  .type-pick :global(.bx--list-box__label) { padding-left: 30px; }
+  .option { display: inline-flex; align-items: center; gap: 10px; }
+  .format .hint { margin-top: 12px; font-size: 14px; color: var(--cds-text-secondary); }
+
+  @media (max-width: 720px) {
+    .listhead, .item { --cols: 40px minmax(0, 1fr) 48px; }
+    .listhead .pick, .edited-head { display: none; }
+    .item .owner, .item .edited { display: none; }
+  }
+
+  .empty { display: flex; flex-direction: column; align-items: center; padding: 40px 16px 96px; text-align: center; }
+  .greeting { text-align: center; margin: 24px 0; }
+  .empty h2 { margin-top: 32px; font-size: 20px; line-height: 28px; font-weight: 400; }
+  .empty p { max-width: 420px; margin: 8px 0 28px; color: var(--cds-text-secondary); }
+  .stack { position: relative; width: 128px; height: 148px; }
+  .stack i { position: absolute; left: 16px; top: 8px; width: 96px; height: 124px; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18); }
+  .stack i:nth-child(1) { transform: rotate(-9deg); background: #e8e8e8; }
+  .stack i:nth-child(2) { transform: rotate(7deg); background: #f4f4f4; }
+  .stack i:nth-child(3) { display: flex; flex-direction: column; gap: 8px; padding: 18px 14px; }
+  .stack b { display: block; height: 4px; background: #c6c6c6; }
+  .stack b:nth-child(1) { width: 55%; height: 6px; background: #8d8d8d; margin-bottom: 6px; }
+  .stack b:nth-child(4) { width: 70%; }
+
+  @media (prefers-reduced-motion: reduce) { .drop, .follow.enter:not(.waiting), .fresh .card, .fresh .item, .skeleton, .skeleton * { animation: none; } }
 </style>
