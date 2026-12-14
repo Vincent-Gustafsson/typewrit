@@ -10,10 +10,11 @@ import { invitesApi, sharingApi } from "./sharing.ts";
 import { closeStalePresence, collab } from "./collab.ts";
 import { countSignup, eventsApi, startJobs } from "./metrics.ts";
 import { adminApi } from "./admin.ts";
+import { cleanupUnfinishedSignups, meApi } from "./account.ts";
 
 await migrateDb();
 await closeStalePresence();
-startJobs();
+startJobs([cleanupUnfinishedSignups]);
 
 const app = new Hono();
 
@@ -73,6 +74,7 @@ api.route("/invites", invitesApi);
 api.route("/typst", typstApi);
 api.route("/events", eventsApi);
 api.route("/admin", adminApi);
+api.route("/me", meApi);
 
 app.route("/", api);
 

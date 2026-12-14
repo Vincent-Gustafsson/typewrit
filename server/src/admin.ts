@@ -1,10 +1,9 @@
-import { rm } from "node:fs/promises";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { sql } from "./db/index.ts";
 import type { Identity, User } from "./auth.ts";
 import { closeConnections, onlineNow } from "./collab.ts";
-import { projectDir } from "./files.ts";
+import { deleteAccount } from "./account.ts";
 import { TZ } from "./metrics.ts";
 
 type Env = { Variables: { identity: Identity; user: User } };
@@ -98,19 +97,12 @@ adminApi.post("/users/:id/block", async (c) => {
   return c.body(null, 204);
 });
 
-// Deletes the user, the projects they own (files too) and their memberships. Their Keycloak account stays (for now).
+// Deletes the user everywhere, Keycloak included (see deleteAccount)
 adminApi.delete("/users/:id", async (c) => {
   const id = c.req.param("id");
   if (id === c.get("user").id) return c.json({ error: "you can't delete yourself" }, 400);
-  const owned = (await sql`select project_id from project_members where user_id = ${id} and role = 'owner'`).map((r) => r.project_id as string);
-  const [row] = await sql.begin(async (tx) => {
-    if (owned.length) await tx`delete from projects where id in ${tx(owned)}`;
-    return tx`delete from users where id = ${id} returning id`;
-  });
-  if (!row) return c.json({ error: "not found" }, 404);
-  closeConnections((projectId, userId) => userId === id || owned.includes(projectId));
-  for (const p of owned) await rm(projectDir(p), { recursive: true, force: true });
-  return c.body(null, 204);
+  const result = await deleteAccount(id);
+  return result ? c.json(result) : c.json({ error: "not found" }, 404);
 });
 
 adminApi.get("/projects", async (c) => {

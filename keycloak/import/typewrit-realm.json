@@ -10,6 +10,14 @@
   "duplicateEmailsAllowed": true,
   "editUsernameAllowed": false,
   "bruteForceProtected": true,
+  "users": [
+    {
+      "username": "service-account-typewrit-server",
+      "enabled": true,
+      "serviceAccountClientId": "typewrit-server",
+      "clientRoles": { "realm-management": ["manage-users", "view-users"] }
+    }
+  ],
   "roles": {
     "realm": [{ "name": "typewrit-admin", "description": "Can open the admin site (/admin)" }]
   },
@@ -25,6 +33,18 @@
     }
   ],
   "clients": [
+    {
+      "clientId": "typewrit-server",
+      "name": "typewrit server (account deletion)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "dev-only",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": ["basic", "roles", "service_account", "kc-admin-api"]
+    },
     {
       "clientId": "typewrit-web",
       "name": "typewrit",

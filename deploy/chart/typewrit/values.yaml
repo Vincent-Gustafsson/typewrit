@@ -14,6 +14,13 @@ oidc:
   jwksUrl: https://auth.typewrit.app/realms/typewrit/protocol/openid-connect/certs
   clientId: typewrit-web
 
+# Keycloak's admin API, for deleting accounts (the client secret comes from the cluster owner's Secret typewrit-keycloak,
+# key KEYCLOAK_CLIENT_SECRET; without it accounts are deleted here only, and the Keycloak users stay)
+keycloak:
+  url: https://auth.typewrit.app
+  realm: typewrit
+  clientId: typewrit-server
+
 # The fake test login (Keycloak's dev-idp realm). Never in production.
 devLogin: false
 

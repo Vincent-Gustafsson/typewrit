@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from 'carbon-components-svelte';
+  import { Button, InlineNotification } from 'carbon-components-svelte';
   import LogoGithub from 'carbon-icons-svelte/lib/LogoGithub.svelte';
   import UserIcon from 'carbon-icons-svelte/lib/User.svelte';
   import { loginWith, config } from '../lib/auth';
@@ -11,9 +11,16 @@
   export let onToggleTheme: () => void;
 
   const dev = config.devLogin; // the fake provider: local dev and the trial cluster only
+
+  // Just deleted your account
+  const goodbye = !!sessionStorage.getItem('typewrit-goodbye');
+  sessionStorage.removeItem('typewrit-goodbye');
 </script>
 
 <AuthLayout {theme} {onToggleTheme}>
+  {#if goodbye}
+    <InlineNotification kind="success" lowContrast title="Your account is deleted." subtitle="Everything is gone. Thanks for writing with us, and goodbye!" />
+  {/if}
   <h2>Welcome</h2>
   <p class="sub">Log in or create your account in one click.</p>
 

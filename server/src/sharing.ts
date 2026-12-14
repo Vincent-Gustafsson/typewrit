@@ -99,17 +99,21 @@ export const sharingApi = new Hono<Env>()
   .get("/:id/zip", async (c) => {
     const id = c.req.param("id");
     if (!(await roleIn(id, c.get("user").id))) return c.json({ error: "not found" }, 404);
-    const entries: [string, Uint8Array][] = [];
-    for (const [path, file] of await projectFiles(id)) {
-      if (file instanceof Y.Text) entries.push([path, Buffer.from(file.toString(), "utf8")]);
-      else if (/^[0-9a-f]{64}$/.test(file?.blob)) {
-        const data = await readFile(blobPath(id, file.blob)).catch(() => null);
-        if (data) entries.push([path, data]);
-      }
-    }
-    entries.sort(([a], [b]) => a.localeCompare(b));
-    return c.body(new Uint8Array(zip(entries)), 200, { "Content-Type": "application/zip", "Cache-Control": "no-store" });
+    return c.body(new Uint8Array(zip(await projectEntries(id))), 200, { "Content-Type": "application/zip", "Cache-Control": "no-store" });
   });
+
+/** Every file of the project as path -> bytes (text as UTF-8, uploads from their blobs), sorted */
+export async function projectEntries(id: string) {
+  const entries: [string, Uint8Array][] = [];
+  for (const [path, file] of await projectFiles(id)) {
+    if (file instanceof Y.Text) entries.push([path, Buffer.from(file.toString(), "utf8")]);
+    else if (/^[0-9a-f]{64}$/.test(file?.blob)) {
+      const data = await readFile(blobPath(id, file.blob)).catch(() => null);
+      if (data) entries.push([path, data]);
+    }
+  }
+  return entries.sort(([a], [b]) => a.localeCompare(b));
+}
 
 const roleRank = { viewer: 0, editor: 1, owner: 2 } as const;
 

@@ -74,7 +74,8 @@
     const u = deleting!;
     deleting = undefined;
     try {
-      await api(`/admin/users/${u.id}`, { method: 'DELETE' });
+      const r = await api<{ keycloak: boolean }>(`/admin/users/${u.id}`, { method: 'DELETE' });
+      if (!r.keycloak) error = `${u.name} is deleted here, but their Keycloak user couldn't be deleted (see the server log).`;
       await loadUsers();
       projects = undefined;
     } catch (e) { fail(e); }
@@ -286,7 +287,7 @@
       This deletes their account, the {deleting.owned} {deleting.owned === 1 ? 'project' : 'projects'} they own (with every file in them)
       and their place in projects shared with them. It can't be undone.
     </p>
-    <p class="modal-note">Their login stays in Keycloak, so they could sign up again.</p>
+    <p class="modal-note">Their Keycloak user is deleted too. Logging in again with the same Google or GitHub account would start a new, empty account: block them instead to keep them out.</p>
   {/if}
 </Modal>
 

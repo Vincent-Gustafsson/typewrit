@@ -32,6 +32,12 @@ spec:
             - { name: OIDC_CLIENT_ID, value: {{ .Values.oidc.clientId | quote }} }
             - { name: DEV_LOGIN, value: {{ .Values.devLogin | quote }} }
             - { name: PROJECTS_DIR, value: /data/projects }
+            - { name: KEYCLOAK_URL, value: {{ .Values.keycloak.url | quote }} }
+            - { name: KEYCLOAK_REALM, value: {{ .Values.keycloak.realm | quote }} }
+            - { name: KEYCLOAK_CLIENT_ID, value: {{ .Values.keycloak.clientId | quote }} }
+            - name: KEYCLOAK_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: { name: {{ .Release.Name }}-keycloak, key: KEYCLOAK_CLIENT_SECRET, optional: true }
             {{- if and .Values.umami.enabled .Values.umami.websiteId }}
             - { name: UMAMI_URL, value: {{ .Values.umami.url | quote }} }
             - { name: UMAMI_WEBSITE_ID, value: {{ .Values.umami.websiteId | quote }} }

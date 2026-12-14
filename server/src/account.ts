@@ -1,0 +1,97 @@
+import { rm } from "node:fs/promises";
+import { Hono } from "hono";
+import { sql } from "./db/index.ts";
+import type { User } from "./auth.ts";
+import { closeConnections } from "./collab.ts";
+import { projectDir } from "./files.ts";
+import { deleteKeycloakUser, keycloakAdmin, providerUsers } from "./keycloak.ts";
+import { projectEntries } from "./sharing.ts";
+import { zip } from "./zip.ts";
+
+/**
+ * Deletes a user everywhere: the projects they own (rows and folders), their memberships, events, editor sessions and
+ * compiles (cascades), then their Keycloak user. Returns null if there was no such user.
+ */
+export async function deleteAccount(id: string) {
+  const owned = (await sql`select project_id from project_members where user_id = ${id} and role = 'owner'`).map((r) => r.project_id as string);
+  const [row] = await sql.begin(async (tx) => {
+    if (owned.length) await tx`delete from projects where id in ${tx(owned)}`;
+    return tx`delete from users where id = ${id} returning id`;
+  });
+  if (!row) return null;
+  closeConnections((projectId, userId) => userId === id || owned.includes(projectId));
+  for (const p of owned) await rm(projectDir(p), { recursive: true, force: true });
+  let keycloak = false;
+  try {
+    keycloak = await deleteKeycloakUser(id);
+  } catch (e) {
+    console.error("account: Keycloak user not deleted:", id, e);
+  }
+  return { projects: owned.length, keycloak };
+}
+
+// Keycloak creates a user at the first login; who never finishes sign-up (/welcome) is deleted there after a week
+const UNFINISHED_DAYS = 7;
+export async function cleanupUnfinishedSignups() {
+  if (!keycloakAdmin) return;
+  const old = (await providerUsers()).filter((u) => u.createdTimestamp < Date.now() - UNFINISHED_DAYS * 86_400_000);
+  if (!old.length) return;
+  const known = new Set((await sql`select id from users where id in ${sql(old.map((u) => u.id))}`).map((r) => r.id as string));
+  for (const u of old) if (!known.has(u.id)) await deleteKeycloakUser(u.id);
+}
+
+const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2) + "\n", "utf8");
+const safeName = (name: string) => name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, "-").trim() || "project";
+
+// /api/me/...: your own account
+export const meApi = new Hono<{ Variables: { user: User } }>();
+
+// Everything we keep about you, as a zip
+meApi.get("/export", async (c) => {
+  const id = c.get("user").id;
+  const [account] = await sql`
+    select id, name, email, created_at, last_active_at, tos_version, tos_accepted_at from users where id = ${id}`;
+  const projects = await sql`
+    select p.id, p.name, p.type, p.created_at, m.role from project_members m join projects p on p.id = m.project_id
+    where m.user_id = ${id} order by p.created_at`;
+  const sessions = await sql`
+    select p.name as project, s.connected_at, s.disconnected_at from presence s left join projects p on p.id = s.project_id
+    where s.user_id = ${id} order by s.connected_at`;
+  const compiles = await sql`
+    select p.name as project, k.reason, k.engine, k.started_at, k.duration_ms, k.ok, k.pages from compiles k
+    left join projects p on p.id = k.project_id where k.user_id = ${id} order by k.started_at`;
+  const events = await sql`select name, props, at from events where user_id = ${id} order by at`;
+
+  const entries: [string, Uint8Array][] = [
+    ["README.txt", Buffer.from(
+      "Your data from typewrit.app.\n\n" +
+      "account.json   your account: name, email, when you joined, accepted the terms and were last active\n" +
+      "projects.json  the projects you're in and your role\n" +
+      "projects/      their files\n" +
+      "sessions.json  when you had a project open (kept 24 months)\n" +
+      "compiles.json  the LaTeX compiles you started (kept 24 months)\n" +
+      "events.json    which features you used (kept 24 months)\n", "utf8")],
+    ["account.json", json(account)],
+    ["projects.json", json(projects)],
+    ["sessions.json", json(sessions)],
+    ["compiles.json", json(compiles)],
+    ["events.json", json(events)],
+  ];
+  const used = new Set<string>();
+  for (const p of projects) {
+    let folder = safeName(p.name);
+    for (let n = 2; used.has(folder.toLowerCase()); n++) folder = `${safeName(p.name)} (${n})`;
+    used.add(folder.toLowerCase());
+    for (const [path, data] of await projectEntries(p.id)) entries.push([`projects/${folder}/${path}`, data]);
+  }
+  return c.body(new Uint8Array(zip(entries)), 200, { "Content-Type": "application/zip", "Cache-Control": "no-store" });
+});
+
+// Deleting your own account: { name } must match, so it can't happen by accident
+meApi.delete("/", async (c) => {
+  const user = c.get("user");
+  const { name } = (await c.req.json().catch(() => ({}))) as { name?: unknown };
+  if (typeof name !== "string" || name.trim() !== user.name.trim()) return c.json({ error: "type your name to confirm" }, 400);
+  const result = await deleteAccount(user.id);
+  return result ? c.json(result) : c.json({ error: "not found" }, 404);
+});

@@ -1,16 +1,16 @@
 <script lang="ts">
   import { Theme, Header, HeaderUtilities, HeaderGlobalAction, InlineLoading, InlineNotification, Link } from 'carbon-components-svelte';
   import ArrowLeft from 'carbon-icons-svelte/lib/ArrowLeft.svelte';
-  import Logout from 'carbon-icons-svelte/lib/Logout.svelte';
   import Light from 'carbon-icons-svelte/lib/Light.svelte';
   import Asleep from 'carbon-icons-svelte/lib/Asleep.svelte';
   import Dashboard from 'carbon-icons-svelte/lib/Dashboard.svelte';
-  import { currentUser, logout, justLoggedIn } from './lib/auth';
+  import { currentUser, justLoggedIn } from './lib/auth';
   import { api, type Me, type Project } from './lib/api';
   import Projects from './home/Projects.svelte';
   import Login from './login/Login.svelte';
   import Signup from './login/Signup.svelte';
   import Doc from './Doc.svelte';
+  import Account from './Account.svelte';
   import LogoGlyph from './lib/LogoGlyph.svelte';
   import { trackPage } from './lib/umami';
 
@@ -116,7 +116,7 @@
         <HeaderGlobalAction iconDescription="Admin" tooltipAlignment="end" icon={Dashboard} on:click={() => (location.href = '/admin')} />
       {/if}
       {#if me?.signedUp}
-        <HeaderGlobalAction iconDescription="Log out" tooltipAlignment="end" icon={Logout} on:click={logout} />
+        <Account user={me.user} />
       {/if}
     </HeaderUtilities>
   </Header>
