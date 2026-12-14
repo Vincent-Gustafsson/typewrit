@@ -32,6 +32,10 @@ spec:
             - { name: OIDC_CLIENT_ID, value: {{ .Values.oidc.clientId | quote }} }
             - { name: DEV_LOGIN, value: {{ .Values.devLogin | quote }} }
             - { name: PROJECTS_DIR, value: /data/projects }
+            {{- if and .Values.umami.enabled .Values.umami.websiteId }}
+            - { name: UMAMI_URL, value: {{ .Values.umami.url | quote }} }
+            - { name: UMAMI_WEBSITE_ID, value: {{ .Values.umami.websiteId | quote }} }
+            {{- end }}
           volumeMounts:
             - { name: projects, mountPath: /data/projects }
           livenessProbe:

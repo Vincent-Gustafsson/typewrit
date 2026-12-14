@@ -49,6 +49,8 @@ services:
       OIDC_CLIENT_ID: typewrit-web
       PROJECTS_DIR: /data/projects
       DEV_LOGIN: "true"
+      UMAMI_URL: http://localhost:3100
+      UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
     volumes:
       - projects:/data/projects
     depends_on:
@@ -68,6 +70,17 @@ services:
         - { action: rebuild, path: ./web/package.json }
         - { action: rebuild, path: ./web/vite.config.ts }
         - { action: rebuild, path: ./web/index.html }
+
+  # Visit analytics (anonymous, cookieless); dev login admin / umami
+  umami:
+    image: ghcr.io/umami-software/umami:3.5.1
+    environment:
+      DATABASE_URL: postgresql://umami:umami@db:5432/umami
+      APP_SECRET: dev-only
+      DISABLE_TELEMETRY: "1"
+    ports: ["127.0.0.1:3100:3000"]
+    depends_on:
+      db: { condition: service_healthy }
 
 volumes:
   postgres:

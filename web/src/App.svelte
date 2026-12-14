@@ -12,6 +12,7 @@
   import Signup from './login/Signup.svelte';
   import Doc from './Doc.svelte';
   import LogoGlyph from './lib/LogoGlyph.svelte';
+  import { trackPage } from './lib/umami';
 
   let theme = document.documentElement.getAttribute('theme') as 'g10' | 'g100';
   $: dark = theme === 'g100';
@@ -83,6 +84,18 @@
   $: adminPage = path === '/admin' && me?.signedUp && me.admin;
 
   $: inApp = !!doc || state === 'error' || (state === 'loading' && slow) || !!me?.signedUp;
+
+  // What Umami sees: the page shown, as a route (never a project id or an invite token)
+  $: route = doc
+    ? location.pathname
+    : state === 'out'
+      ? '/login'
+      : me && !me.signedUp
+        ? '/welcome'
+        : me?.signedUp
+          ? me.blocked ? '/paused' : adminPage ? '/admin' : joinToken ? '/join/:token' : projectId ? '/p/:id' : '/'
+          : '';
+  $: if (route) trackPage(route);
 </script>
 
 <Theme {theme} />

@@ -31,3 +31,14 @@ web:
   resources:
     requests: { cpu: 10m, memory: 32Mi }
     limits: { memory: 128Mi }
+
+# Visit analytics at umami.typewrit.app. Needs the cluster owner's part first (deploy/README.md).
+# websiteId: from Umami (Settings > Websites) once it runs; until then nothing is tracked.
+umami:
+  enabled: false
+  image: ghcr.io/umami-software/umami:3.5.1
+  url: https://umami.typewrit.app
+  websiteId: ""
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 512Mi }

@@ -29,7 +29,7 @@ An Overleaf-style editor for short university reports, for me and possibly class
   4. ✅ Markdown: the web-page preview (markdown-it + KaTeX), sync scroll.
   5. ✅ Sharing and collaboration: roles (owner / editor / viewer), invite links, share dialog, live cursors, who's here. Download project (.zip).
   (4 and 5 were built together, to be reviewed together.)
-- **Next:** Umami, GDPR pages and actions. (Metrics and the admin site are built: "Metrics and analytics" below.)
+- **Next:** Umami goes live once the friend's part exists (built and tested locally, off in the chart: "Metrics and analytics" below), then GDPR pages and actions.
 
 **Roadmap, maybe later:** an "Export to PDF / Word" for Markdown through Pandoc on the server (or Typst with [cmarker](https://typst.app/universe/package/cmarker) + mitex, browser-side, needs Typst 0.15).
 
@@ -48,12 +48,11 @@ Cheap now, annoying to fix later:
 ## Layout
 
 ```
-compose.yaml   # dev: db (Postgres 18), keycloak, server, web
+compose.yaml   # dev: db (Postgres 18), keycloak, server, web, umami
 deploy/        # production: Helm chart, Argo CD Application, README (setup steps)
 .github/       # CI: build images to GHCR, commit the tags to the chart
-db/init/       # creates Keycloak's database (runs only when the Postgres volume is new)
+db/init/       # creates Keycloak's and Umami's databases (runs only when the Postgres volume is new)
 keycloak/import/ # realms imported on Keycloak's first start: typewrit, dev-idp
-keycloak/production/ # the production realm for the friend's Keycloak
 server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/index.ts   # routes; runs the migrations at startup
   src/auth.ts    # token check, requireUser, TOS_VERSION
@@ -76,7 +75,7 @@ web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for co
   src/admin/     # Admin (the admin site at /admin, loaded lazily with Carbon Charts)
   src/Doc.svelte # placeholder Terms / Privacy
   src/lib/       # auth.ts (oidc-client-ts), api.ts (fetch with the token), latex-language.ts + monaco-theme.ts (from typewrit-old), latex-lite.ts (the demo's toy preview),
-                 # typst.ts + typst.worker.ts, markdown.ts, people.ts (initials and colours), download.ts (the zip)
+                 # typst.ts + typst.worker.ts, markdown.ts, people.ts (initials and colours), download.ts (the zip), umami.ts (page views by route)
 ```
 
 ## Dev
@@ -118,8 +117,8 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
   - The display name is ours: nothing overwrites it from the token later.
 - **`users`**: `id` (Keycloak `sub`), `name`, `email` (may repeat: no account linking), `tos_version`, `tos_accepted_at`, `created_at`. Raising `TOS_VERSION` sends everyone back to `/welcome` (the sign-up page, shown at whatever URL they opened).
 - `/terms` and `/privacy` are placeholders (`Doc.svelte`) until the real texts exist.
-- Server env (compose): `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID`, `PROJECTS_DIR`, `DEV_LOGIN`, `METRICS_TIMEZONE` (optional).
-- Realm files take `${APP_URL:http://localhost:8173}` (the app's redirects) and `${KC_PUBLIC_URL:…}` (the dev-idp's browser-facing URL); the fake provider calls dev-idp at `http://localhost:8080` (Keycloak calling itself). `keycloak/production/typewrit-realm.json` is the production realm: no `dev` provider, redirects `https://typewrit.app/*`, provider credentials as placeholders.
+- Server env (compose): `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID`, `PROJECTS_DIR`, `DEV_LOGIN`, `METRICS_TIMEZONE` (optional), `UMAMI_URL` + `UMAMI_WEBSITE_ID` (optional, both or nothing).
+- Realm files take `${APP_URL:http://localhost:8173}` (the app's redirects) and `${KC_PUBLIC_URL:…}` (the dev-idp's browser-facing URL); the fake provider calls dev-idp at `http://localhost:8080` (Keycloak calling itself). The production realm is set up by hand in the friend's Keycloak (no file; what it must contain is in `deploy/README.md`).
 - Theme: cookie `typewrit-theme` (`g10` / `g100`), else the OS; `index.html` sets it before CSS loads; the header toggles it.
 - **Design rule:** screens copy typewrit-old's design exactly (its components, CSS and `design/DESIGN.md` in `../typewrit-old`); only what new features need changes. List the deliberate differences when porting.
 - **Login and sign-up** = the old Keycloakify login page (`keycloak-theme/src/login/pages/Auth.svelte`), ported 1:1 into `login/AuthLayout.svelte`: left hero on the page colour (brand 32 px, "Writing reports can be **fun.**" 56/64 px light, the pitch, the demo card with real Monaco and the fake PDF, rising in once Monaco has drawn), right panel on `--cds-layer-01` with the theme toggle (48 px, top right) and a 400 px column; below 1000 px only the panel. Differences, because login is OAuth only: no email/password form, no Log in | Register switch, no "or with email", no remember me / forgot password; instead h2 "Welcome", full-width tertiary provider buttons (+ the dev-only test user) and the Terms/Privacy links. The sign-up page (`/welcome`, new) uses the same layout: h2 "Nice to meet you", the 48 px name field on `--cds-field-02`, the ToS checkbox, the 56 px `.btn-main` "Start writing". No app header on these pages.
@@ -215,7 +214,7 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
   - `POST /api/signup` adds 1 to `signup_countries` (month, country) when it creates the row (not when someone re-accepts the ToS).
   - A job in the server (at start, then hourly; safe because there's exactly one replica; a CronJob isn't an allowed kind anyway): deletes ended salts; once a day `storage_samples` (per project: document bytes, blob bytes, whole folder, number of files; no foreign key, the history outlives the project) and the totals in `daily_stats` (database size, `PROJECTS_DIR`, volume size and free); rolls up every finished day missing in `daily_stats` (backfills from the first user); then deletes `presence`, `compiles`, `events` older than 24 months.
   - `daily_stats` columns: users total/new, active users (from `country_seen`, null before it existed), editors, sessions, session minutes total/p50/p95, projects edited/collaborative (2+ people)/total/per type/created, compiles total/failed/timed out/Recompile, compile ms p50/p95/max, pages p50, events. Weekly and monthly active users come straight from `country_seen` (calendar weeks and months, kept forever).
-- **Admin site** in the app at `/admin`. **Admins are a Keycloak realm role `typewrit-admin`** (given in Keycloak's admin console, read from the access token's `realm_access.roles`; the user has admin rights in the friend's realm). Both realm files define the role; locally the dev realm's `dev` provider has a claim-to-role mapper giving it to the `dev` test user only (`preferred_username` = `dev`). Our own dashboard, no Grafana; charts with **Carbon Charts** (`@carbon/charts-svelte`, approved; its stylesheet only touches `.cds--cc--` classes). Shows activity as totals, never as one person's timeline. No "registration open / invite-only" setting: strangers are welcome. Quotas maybe later.
+- **Admin site** in the app at `/admin`. **Admins are a Keycloak realm role `typewrit-admin`** (given in Keycloak's admin console, read from the access token's `realm_access.roles`; the user has admin rights in the friend's realm). The dev realm file defines the role (production: made by hand); locally the dev realm's `dev` provider has a claim-to-role mapper giving it to the `dev` test user only (`preferred_username` = `dev`). Our own dashboard, no Grafana; charts with **Carbon Charts** (`@carbon/charts-svelte`, approved; its stylesheet only touches `.cds--cc--` classes). Shows activity as totals, never as one person's timeline. No "registration open / invite-only" setting: strangers are welcome. Quotas maybe later.
   - **As built (stage 2):** `server/src/admin.ts` behind `requireUser` + the role (403 `admins only`); `/api/me` says `admin: true`. The header shows an Admin button (Dashboard icon) to admins; `/admin` loads `admin/Admin.svelte` lazily (its own ~400 KB chunk), tabs Overview / Users / Projects (`#users`, `#projects`).
   - Overview (`GET /api/admin/overview`, refreshed every 30 s): tiles (online now from Hocuspocus's open connections, active today / this week / this month, users with new today and blocked, projects, compiles today, storage = `PROJECTS_DIR` + database, with the free space of the disk underneath: the volume's own size isn't measurable, since `statfs` sees the whole disk it lives on, e.g. Docker's virtual disk locally, the node's disk with `local-path`); charts for the last 90 days (people per day: active, editing, new; weekly and monthly active; compiles per day ok/failed; compile time p50/p95; active this month and sign-ups by country; storage); biggest projects and users (latest storage sample).
   - Users (`GET /api/admin/users?q=`, name / email / id, 200 max): joined, last active, projects owned and shared, storage owned; ⋮ Block / Unblock (`POST …/users/:id/block { blocked }`) and Delete (`DELETE …/users/:id`, asks first). Not yourself.
@@ -225,6 +224,9 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
   - Times come from the API as milliseconds, sizes as numbers. Shown as `en-GB` (13 Dec 2026, 24-hour clock) in the browser's time zone; the charts too.
   - Carbon Charts' install step runs IBM's telemetry (`@ibm/telemetry-js`) unless `IBM_TELEMETRY_DISABLED=true`: set in `web/Dockerfile` (so compose and CI) and in every check container.
 - **Umami** (self-hosted, its own database on our Postgres) for **visits only**: page views, referrers, countries, browsers and devices, landing pages, how many visitors become users. Anonymous and cookieless. Not for app usage (that's our tables). No `umami.identify`. Automatic tracking off (`data-auto-track="false"`); `App.svelte`'s router reports each page with the **route, not the URL** (`/p/:id`, never a project id). Umami custom events only for anonymous visit questions (e.g. a landing-page button), never with ids.
+  - **As built:** chart `templates/umami.yaml` (only with `umami.enabled`): Deployment + Service `typewrit-umami`, image `ghcr.io/umami-software/umami:3.5.1`, `DISABLE_TELEMETRY`, probes `/api/heartbeat`, 50m / 256Mi, 512Mi limit; values `umami.enabled` (false), `url`, `websiteId` (empty until the website exists). The server gets `UMAMI_URL` / `UMAMI_WEBSITE_ID` only when both are set, and `/api/config` passes them on (`umami: null` otherwise).
+  - `web/src/lib/umami.ts` loads `<url>/script.js` with `data-auto-track="false"` and **`data-do-not-track="true"`** (decided), and `App.svelte` reports the page shown as a route: `/login`, `/welcome`, `/`, `/p/:id`, `/join/:token`, `/admin`, `/paused`, `/terms`, `/privacy` (url and title; never `/callback`, ids, tokens or query strings). The referrer is sent only when it's another site (Chrome trims it to the origin). No cookies or storage (checked).
+  - Locally: service `umami` on http://localhost:3100 (`admin` / `umami`), database `umami` in the dev Postgres, the local website's id in `.env` (`UMAMI_WEBSITE_ID`). Umami silently drops headless browsers (`HeadlessChrome` user agent): tests must override the user agent.
 - **GDPR:** analytics first-party, in our database, no cookies beyond the strictly necessary (session, theme), so no consent banner. Still needed: privacy policy and terms (list Umami and every other service), delete my account (everything, blobs and events too), download my data (projects as a zip), retention periods, EU hosting if possible, only name and email from the providers. The privacy policy is linked, not accepted (account data is processed because the service needs it, not by consent).
   - Keycloak keeps a user from the first login even if `/welcome` is never finished: a cleanup job deletes Keycloak users without a `users` row after a few days (Keycloak admin API).
 - Suggested, not decided: nightly backups of Postgres and the projects volume, GlitchTip (browser errors), Uptime Kuma.
@@ -245,11 +247,11 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
 - **What the cluster owner provides:**
   - **Postgres** (CloudNativePG): `Cluster` `typewrit-db`, database and owner `typewrit`; the server reads `uri` from the generated Secret `typewrit-db-app`. Umami's database: ask him. Backups later.
   - **Ingress** for `typewrit.app` on a dedicated Traefik entrypoint: `/api` → server `api` (3000), `/collab` (WebSocket) → server `collab` (3001), `/` → web `http` (8080).
-  - **Keycloak** at `https://auth.typewrit.app`, realm `typewrit` (already exists there: **never re-import or replace it**; realm changes are made by hand in his admin console, `keycloak/production/typewrit-realm.json` is reference only).
+  - **Keycloak** at `https://auth.typewrit.app`, realm `typewrit` (already exists there: **never re-import or replace it**; realm changes are made by hand in his admin console; `deploy/README.md` lists what it must contain).
   - **His own Argo CD Application** (path `deploy/chart/typewrit`). `deploy/argocd/typewrit.yaml` is only for a cluster we'd own; not used on his.
 - **No Keycloakify:** the login page is the app's own; its "Continue with Google / GitHub" buttons send `kc_idp_hint=<provider>` so Keycloak goes straight to the provider and never shows its own pages (Facebook greyed out until its OAuth app exists). Realm side: providers named `google`, `github`, `facebook`; first login asks nothing; no account linking; duplicate emails allowed. First login lands on the app's own `/welcome` (name, ToS).
-- **Umami** for anonymous visit analytics, its own host `umami.typewrit.app`, its own database (provided by him, like ours). Database password URL-safe (it goes into a `postgresql://` URL); change its first login `admin` / `umami` right after the first deploy.
-- **Secrets** are never committed in plain text: if one is needed, ask the cluster owner how to seal it (SealedSecret). None needed today.
+- **Umami** for anonymous visit analytics, its own host `umami.typewrit.app`. **The friend provides** the role and database `umami` in `typewrit-db`, the Secret `typewrit-umami` (`DATABASE_URL`, `APP_SECRET`; created by him, values never in the repo, not even sealed: his wish) and the Ingress. Change its first login `admin` / `umami` right after the first start.
+- **Secrets** are never committed, not even as SealedSecrets: the cluster owner creates the Secrets the chart reads (`typewrit-db-app` via CNPG, `typewrit-umami`). His Sealed Secrets certificate exists if that ever changes (not in the repo).
 - **The server:** exactly 1 replica with the `Recreate` strategy (collaboration and compile state live in memory, and the projects volume is ReadWriteOnce).
 - **Traffic:** the friend's cluster opens no ports. A Cloudflare Tunnel routes `typewrit.app` and `*.typewrit.app` to his Traefik; Cloudflare terminates TLS. Subdomains must be one level deep (the certificate covers `*.typewrit.app`). WebSockets pass through.
   - Traefik sees plain HTTP from cloudflared; our app builds URLs from `location.origin` and doesn't care; Keycloak needs `KC_HOSTNAME=https://auth.typewrit.app` or trusted forwarded headers.
@@ -258,4 +260,4 @@ Run them in a `node:24-slim` container, **streaming the folder in with tar inste
   - Chart `deploy/chart/typewrit`: server Deployment (1 replica, `Recreate`, uid/gid/fsGroup 1000 = TeX Live's `texlive`, probes `/healthz` startup+liveness and `/readyz` readiness) and Service, PVC `typewrit-projects` for `PROJECTS_DIR` (kept on uninstall), web Deployment (nginx, `/healthz`) and Service. Values: `serverTag` / `webTag` (written by CI), `oidc` (issuer, JWKS URL, client id), `devLogin` (false), sizes, storage class, resources.
   - `.github/workflows/build.yaml`: on push to `main` touching `server/`, `web/` or the workflow: builds only the changed images (the server job frees runner disk first: TeX Live), pushes `ghcr.io/vincent-gustafsson/typewrit-{server,web}:<short sha>` (public packages), then commits `deploy: <sha>` with the new tags to `values.yaml` (as `github-actions[bot]`; such commits start no workflow). **`git pull --rebase` before pushing after a build.**
 - Checking the chart without a cluster: `helm lint` / `helm template` with the `alpine/helm:3` image in Docker; the render must contain only Deployment, Service and PersistentVolumeClaim.
-- Open questions for the friend: Umami's database (CNPG `Database` needs ≥ 1.25), backups, realm-only admin access for us.
+- Open questions for the friend: backups, realm-only admin access for us.

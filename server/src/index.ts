@@ -19,12 +19,14 @@ const app = new Hono();
 
 app.get("/healthz", (c) => c.text("ok"));
 
-// What the browser needs before login: where Keycloak is (its public issuer), and whether the fake test login is on
+// What the browser needs before login: where Keycloak is (its public issuer), whether the fake test login is on, Umami
 app.get("/api/config", (c) =>
   c.json({
     issuer: (process.env.OIDC_ISSUER ?? "").split(",")[0].trim(),
     clientId: process.env.OIDC_CLIENT_ID,
     devLogin: process.env.DEV_LOGIN === "true",
+    // Visit analytics: only when both are set
+    umami: process.env.UMAMI_URL && process.env.UMAMI_WEBSITE_ID ? { url: process.env.UMAMI_URL, websiteId: process.env.UMAMI_WEBSITE_ID } : null,
   }),
 );
 
