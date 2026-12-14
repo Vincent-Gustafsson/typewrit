@@ -1,6 +1,7 @@
 <script lang="ts">
   // /p/:id: files | editor | preview. The files are the project's Yjs document, owned by the server (Hocuspocus over /collab).
   import { onDestroy, tick } from 'svelte';
+  import { goto } from '$app/navigation';
   import { Splitter, Button, InlineLoading, InlineNotification, Link, HeaderGlobalAction, UserAvatarGroup, UserAvatar } from 'carbon-components-svelte';
   import Share from 'carbon-icons-svelte/lib/Share.svelte';
   import DocumentDownload from 'carbon-icons-svelte/lib/DocumentDownload.svelte';
@@ -461,7 +462,7 @@
     <HeaderGlobalAction iconDescription="Share" tooltipAlignment="end" icon={Share} on:click={() => (shareOpen = true)} />
   </div>
   <ShareDialog bind:this={share} bind:open={shareOpen} projectId={id} projectName={project.name} me={user}
-    role={project.role} {online} onleft={() => (location.href = '/')} />
+    role={project.role} {online} onleft={() => goto('/')} />
 {/if}
 
 {#if notFound}

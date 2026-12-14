@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
+  import { goto } from '$app/navigation';
   import {
     Tabs, Tab, TabContent, Search, DataTable, DataTableSkeleton, OverflowMenu, OverflowMenuItem, Modal, InlineNotification, Tag,
   } from 'carbon-components-svelte';
@@ -37,7 +38,9 @@
 
   const tabs = ['overview', 'users', 'projects'];
   let selected = Math.max(0, tabs.indexOf(location.hash.slice(1)));
-  $: history.replaceState(null, '', selected ? `#${tabs[selected]}` : location.pathname);
+  let mounted = false;
+  onMount(() => (mounted = true));
+  $: if (mounted) goto(selected ? `#${tabs[selected]}` : location.pathname, { state: {}, shallow: true, replace: true });
 
   let error = '';
   const fail = (e: unknown) => (error = (e as Error).message);

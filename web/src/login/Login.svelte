@@ -2,17 +2,16 @@
   import { Button, InlineNotification } from 'carbon-components-svelte';
   import LogoGithub from 'carbon-icons-svelte/lib/LogoGithub.svelte';
   import UserIcon from 'carbon-icons-svelte/lib/User.svelte';
-  import { loginWith, config } from '../lib/auth';
+  import { loginWith, config, takeGoodbye } from '../lib/auth';
   import AuthLayout from './AuthLayout.svelte';
   import LogoGoogle from './LogoGoogle.svelte';
 
   export let theme: 'g10' | 'g100';
   export let onToggleTheme: () => void;
 
-  const dev = config.devLogin; // dev-idp test login
+  $: dev = $config.devLogin; // dev-idp test login
 
-  const goodbye = !!sessionStorage.getItem('typewrit-goodbye');
-  sessionStorage.removeItem('typewrit-goodbye');
+  const goodbye = takeGoodbye();
 </script>
 
 <AuthLayout {theme} {onToggleTheme}>

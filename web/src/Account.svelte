@@ -37,7 +37,7 @@
     try {
       await api('/me', json('DELETE', { name: typed }));
       sessionStorage.setItem('typewrit-goodbye', '1');
-      location.href = '/';
+      location.assign('/');
     } catch (e) {
       error = (e as Error).message;
       busy = false;

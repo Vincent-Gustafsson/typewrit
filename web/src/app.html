@@ -4,13 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>typewrit · Writing reports can be fun</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="%sveltekit.assets%/favicon.svg" />
     <script>
       // Before any CSS loads, so dark mode doesn't start with a white flash
       (function () {
         var m = document.cookie.match(/(?:^|; )typewrit-theme=(g10|g100)(?:;|$)/);
-        var dark = m ? m[1] === 'g100' : matchMedia('(prefers-color-scheme: dark)').matches;
+        var dark = !!m && m[1] === 'g100';
         document.documentElement.setAttribute('theme', dark ? 'g100' : 'g10');
+        if (/(?:^|; )typewrit-member=1(?:;|$)/.test(document.cookie)) document.documentElement.classList.add('member');
         if (/(?:^|; )typewrit-just-in=1(?:;|$)/.test(document.cookie) && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('curtain');
       })();
     </script>
@@ -23,9 +24,9 @@
       }
       :root.curtain.lift::after { opacity: 0; }
     </style>
+    %sveltekit.head%
   </head>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
+  <body data-sveltekit-preload-data="hover">
+    <div style="display: contents">%sveltekit.body%</div>
   </body>
 </html>

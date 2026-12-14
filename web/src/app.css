@@ -69,3 +69,6 @@ body { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; }
 }
 .pane-bar .bx--btn--icon-only .bx--btn__icon { width: 18px; height: 18px; }
 .pane-bar .sep { flex: none; width: 1px; height: 24px; margin: 0 8px; background: var(--divider); }
+
+/* A browser with an account skips the prerendered landing page until the home page is ready */
+:root.member .landing-wrap { display: none; }

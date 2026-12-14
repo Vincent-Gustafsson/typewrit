@@ -1,8 +1,14 @@
 import { defineConfig } from 'vite';
-import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { sveltekit } from '@sveltejs/kit/vite';
+import adapter from '@sveltejs/adapter-static';
 
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [
+    sveltekit({
+      // Only the public pages are prerendered; every other route is client-only and served by the fallback
+      adapter: adapter({ fallback: '200.html' }),
+    }),
+  ],
   resolve: {
     alias: {
       // y-monaco's import path is outside monaco-editor 0.58's "exports"; same module as 'monaco-editor'
