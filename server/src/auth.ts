@@ -3,6 +3,7 @@ import { createMiddleware } from "hono/factory";
 import { eq } from "drizzle-orm";
 import { db } from "./db/index.ts";
 import { users } from "./db/schema.ts";
+import { seen } from "./metrics.ts";
 
 export const TOS_VERSION = 1;
 
@@ -45,5 +46,6 @@ export const requireUser = createMiddleware<{ Variables: { identity: Identity; u
   const user = await findUser(c.get("identity").sub);
   if (!user) return c.json({ error: "signup required" }, 403);
   c.set("user", user);
+  seen(user, c.req.header("cf-ipcountry"));
   await next();
 });

@@ -29,7 +29,7 @@ An Overleaf-style editor for short university reports, for me and possibly class
   4. ✅ Markdown: the web-page preview (markdown-it + KaTeX), sync scroll.
   5. ✅ Sharing and collaboration: roles (owner / editor / viewer), invite links, share dialog, live cursors, who's here. Download project (.zip).
   (4 and 5 were built together, to be reviewed together.)
-- **Next:** the rest of "Metrics and analytics" below (countries, rollups, retention), the admin site, Umami, GDPR pages and actions.
+- **Next:** the admin site (stage 2 of "Metrics and analytics"; stage 1, the metrics, is built), then Umami, GDPR pages and actions.
 
 **Roadmap, maybe later:** an "Export to PDF / Word" for Markdown through Pandoc on the server (or Typst with [cmarker](https://typst.app/universe/package/cmarker) + mitex, browser-side, needs Typst 0.15).
 
@@ -63,6 +63,7 @@ server/        # API: Hono on Node 24, runs the .ts directly (type stripping)
   src/collab.ts  # Hocuspocus (port 3001): auth, the Yjs document in `documents`, new-project templates, presence rows, triggers LaTeX compiles
   src/compile.ts # LaTeX: writes the files, runs latexmk, logs into `compiles`
   src/typst.ts   # /api/typst: Typst packages and fonts, fetched once and cached in PROJECTS_DIR/.cache
+  src/metrics.ts # activity per country (hashed), sign-ups per country, /api/events, the hourly job: storage samples, daily_stats rollup, retention
   src/files.ts   # PROJECTS_DIR paths (blobs, PDF, cache), safePath
   src/db/        # Drizzle schema + generated SQL migrations
 web/           # Svelte 5 + Vite + Carbon. Dockerfile: `dev` stage (Vite) for compose, default stage nginx with the static build
@@ -198,20 +199,25 @@ Run them in a `node:24-slim` container on a copy of the folder (`cp -r /src /app
 
 - **Metrics in Postgres, not Prometheus.** The questions are per user and project (SQL), not time series.
   - `compiles`: project, triggered by (user), started, `duration_ms`, ok, engine, pages, timed out. One insert per server compile (LaTeX), with the reason (`open` / `edit` / `recompile`). Percentiles with `percentile_cont`.
-    - Open: Typst compiles run in the browser, so the server never sees them. Suggestion: the browser reports them (duration, ok, pages) in batches, into the same table with a `where` column (`server` / `browser`). Decided to wait: **bring this up again when building the admin dashboard** (then: one row per Recompile / PDF export plus a summary per editing session, with a `where` column).
+    - Typst compiles run in the browser, so the server never sees them. Decided (2026-12-14): **not counted for now**, kept as a maybe (the browser would report them in batches into `compiles` with a `where` column).
   - `presence`: user, project, connected, disconnected (Hocuspocus hooks). **No country.** Gives daily/weekly/monthly active users, session length, collaborators per project. "Online now" comes from Hocuspocus's open connections in memory.
   - **Countries without tracking people:** a user's country is never stored with their id beyond one period, or the rows become a per-person travel log. The country comes from Cloudflare's `CF-IPCountry` header (no IP stored, no geo database; empty locally; trustworthy only because the server is reachable through the tunnel alone).
     - `country_seen`: period (day / week / month), country, hash(user id + that period's salt). Counts distinct active users per country per period. The salt is deleted when the period ends, so the table is anonymous from then on (kept forever).
     - Sign-ups per country: a counter per country and month, incremented at sign-up. Users have no country field.
     - Given up on purpose: anything that follows one person's country over time.
   - **Storage use:** per project (the Yjs document's size in `documents` + its blobs on disk), per user (the projects they own) and in total (database and `PROJECTS_DIR`). Sampled nightly into a table (project, bytes in documents, bytes in blobs, number of files, date) so growth shows over time; the admin site shows the biggest projects and users and the total against the volume's size. Later maybe quotas (the admin site's settings).
-  - Later `events` (user, name, props jsonb, time) for feature usage (toolbar, symbol palette…), sent in batches to `/api/events`.
+  - `events` (user, name, props jsonb, time) for feature usage: `POST /api/events` `{ events: [{ name, props? }] }` (1–50, names `[a-z0-9_.:-]`, props a small object) is built; **nothing sends any yet** (decide what to track once the admin site shows the basics).
   - **Retention:** detailed rows (`presence`, `compiles`, `events`) are kept 24 months (two academic years), then deleted. Before that, a nightly job rolls them up into `daily_stats` (no user ids, kept forever): active users, sessions, new users, compiles, compile times, with **weekly and monthly** distinct counts computed while the rows still exist (daily counts don't add up). Choose the rollup's columns generously: old data only answers the questions it has columns for.
-- **Admin site** in the app at `/admin` (users get a `role`; the API checks it). Our own dashboard, no Grafana; charts with **Carbon Charts** (Svelte). Shows activity as totals, never as one person's timeline.
+- **As built (stage 1, `server/src/metrics.ts`, migration `0005_metrics`):** all periods and days in UTC, weeks from Monday.
+  - Every request through `requireUser` counts the user once a day (memo in memory): a `country_seen` row per period with `sha256(salt + user id)` and `CF-IPCountry` (`XX` if missing, e.g. locally), salts in `metric_salts` with `ends_at`; `users.last_active_at` updated.
+  - `POST /api/signup` adds 1 to `signup_countries` (month, country) when it creates the row (not when someone re-accepts the ToS).
+  - A job in the server (at start, then hourly; safe because there's exactly one replica; a CronJob isn't an allowed kind anyway): deletes ended salts; once a day `storage_samples` (per project: document bytes, blob bytes, whole folder, number of files; no foreign key, the history outlives the project) and the totals in `daily_stats` (database size, `PROJECTS_DIR`, volume size and free); rolls up every finished day missing in `daily_stats` (backfills from the first user); then deletes `presence`, `compiles`, `events` older than 24 months.
+  - `daily_stats` columns: users total/new, active users (from `country_seen`, null before it existed), editors, sessions, session minutes total/p50/p95, projects edited/collaborative (2+ people)/total/per type/created, compiles total/failed/timed out/Recompile, compile ms p50/p95/max, pages p50, events. Weekly and monthly active users come straight from `country_seen` (calendar weeks and months, kept forever).
+- **Admin site** in the app at `/admin`. **Admins are a Keycloak realm role `typewrit-admin`** (given in Keycloak's admin console, read from the access token; the user has admin rights in the friend's realm; locally the `dev` user gets it). Our own dashboard, no Grafana; charts with **Carbon Charts** (`@carbon/charts-svelte`, approved, loaded only on `/admin`). Shows activity as totals, never as one person's timeline.
   - Overview: online now, active users, compiles per day, compile time p50/p95, failure rate, disk.
   - Users: search, last active, block, delete.
   - Projects: size, compiles, members, last error (not the contents).
-  - Settings: registration open or invite-only, quotas.
+  - No "registration open / invite-only" setting: strangers are welcome. Quotas maybe later.
 - **Umami** (self-hosted, its own database on our Postgres) for **visits only**: page views, referrers, countries, browsers and devices, landing pages, how many visitors become users. Anonymous and cookieless. Not for app usage (that's our tables). No `umami.identify`. Automatic tracking off (`data-auto-track="false"`); `App.svelte`'s router reports each page with the **route, not the URL** (`/p/:id`, never a project id). Umami custom events only for anonymous visit questions (e.g. a landing-page button), never with ids.
 - **GDPR:** analytics first-party, in our database, no cookies beyond the strictly necessary (session, theme), so no consent banner. Still needed: privacy policy and terms (list Umami and every other service), delete my account (everything, blobs and events too), download my data (projects as a zip), retention periods, EU hosting if possible, only name and email from the providers. The privacy policy is linked, not accepted (account data is processed because the service needs it, not by consent).
   - Keycloak keeps a user from the first login even if `/welcome` is never finished: a cleanup job deletes Keycloak users without a `users` row after a few days (Keycloak admin API).

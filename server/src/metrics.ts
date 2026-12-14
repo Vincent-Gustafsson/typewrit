@@ -1,0 +1,201 @@
+import { createHash, randomBytes } from "node:crypto";
+import { readdir, stat, statfs } from "node:fs/promises";
+import { join } from "node:path";
+import { Hono } from "hono";
+import * as Y from "yjs";
+import { db, sql } from "./db/index.ts";
+import { events } from "./db/schema.ts";
+import type { User } from "./auth.ts";
+import { projectDir, projectsRoot } from "./files.ts";
+
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+
+// UTC periods; weeks start on Monday
+function periods(now = new Date()) {
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const week = new Date(day);
+  week.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+  const month = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1));
+  const plus = (d: Date, days: number, months = 0) =>
+    new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, d.getUTCDate() + days));
+  return [
+    { period: "day", start: day, end: plus(day, 1) },
+    { period: "week", start: week, end: plus(week, 7) },
+    { period: "month", start: month, end: plus(month, 0, 1) },
+  ] as const;
+}
+
+const country = (header?: string) => {
+  const c = (header ?? "").toUpperCase();
+  return /^[A-Z][A-Z0-9]$/.test(c) ? c : "XX";
+};
+
+const salts = new Map<string, Buffer>();
+async function saltFor(key: string, endsAt: Date) {
+  let salt = salts.get(key);
+  if (salt) return salt;
+  await sql`insert into metric_salts (period, salt, ends_at) values (${key}, ${randomBytes(32)}, ${endsAt.toISOString()}) on conflict do nothing`;
+  const [row] = await sql`select salt from metric_salts where period = ${key}`;
+  salts.set(key, (salt = row.salt as Buffer));
+  return salt;
+}
+
+const counted = new Map<string, string>(); // user id -> the day they were last counted
+
+/** A signed-up user did something: count them once a day as active in their country (CF-IPCountry) */
+export function seen(user: User, countryHeader?: string) {
+  const today = ymd(new Date());
+  if (counted.get(user.id) === today) return;
+  counted.set(user.id, today);
+  record(user.id, country(countryHeader)).catch((e) => {
+    counted.delete(user.id);
+    console.error("metrics:", e);
+  });
+}
+
+async function record(userId: string, country: string) {
+  for (const p of periods()) {
+    const start = ymd(p.start);
+    const salt = await saltFor(`${p.period}:${start}`, p.end);
+    const hash = createHash("sha256").update(salt).update(userId).digest();
+    await sql`insert into country_seen (period, start, country, hash) values (${p.period}, ${start}, ${country}, ${hash}) on conflict do nothing`;
+  }
+  await sql`update users set last_active_at = now() where id = ${userId}`;
+}
+
+export async function countSignup(countryHeader?: string) {
+  const month = ymd(periods()[2].start);
+  await sql`insert into signup_countries (month, country, count) values (${month}, ${country(countryHeader)}, 1)
+    on conflict (month, country) do update set count = signup_countries.count + 1`;
+}
+
+// POST /api/events { events: [{ name, props? }] }
+export const eventsApi = new Hono<{ Variables: { user: User } }>();
+
+eventsApi.post("/", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { events?: unknown } | null;
+  const list = Array.isArray(body?.events) ? (body.events as Record<string, unknown>[]) : [];
+  if (!list.length || list.length > 50) return c.json({ error: "send 1 to 50 events" }, 400);
+  const rows = [];
+  for (const e of list) {
+    const name = e?.name;
+    const props = e?.props ?? null;
+    if (typeof name !== "string" || !/^[a-z0-9_.:-]{1,64}$/.test(name)) return c.json({ error: "bad event name" }, 400);
+    if (props !== null && (typeof props !== "object" || Array.isArray(props) || JSON.stringify(props).length > 2000))
+      return c.json({ error: "props must be a small object" }, 400);
+    rows.push({ userId: c.get("user").id, name, props });
+  }
+  await db.insert(events).values(rows);
+  return c.body(null, 204);
+});
+
+// The "nightly" work runs at startup and then every hour; each part does only what's still missing
+let running = false;
+export function startJobs() {
+  const tick = () => {
+    if (running) return;
+    running = true;
+    jobs()
+      .catch((e) => console.error("metrics job:", e))
+      .finally(() => (running = false));
+  };
+  tick();
+  setInterval(tick, 60 * 60 * 1000).unref();
+}
+
+async function jobs() {
+  salts.clear();
+  await sql`delete from metric_salts where ends_at <= now()`;
+  await sampleStorage();
+  const days = await sql`
+    select to_char(d, 'YYYY-MM-DD') as day
+    from generate_series((select min(created_at) at time zone 'UTC' from users)::date, (now() at time zone 'UTC')::date - 1, interval '1 day') d
+    where not exists (select 1 from daily_stats s where s.day = d::date and s.rolled_up_at is not null)
+    order by d`;
+  for (const { day } of days) await rollUp(day);
+  // Only after the rollup: detailed rows are kept 24 months
+  await sql`delete from presence where connected_at < now() - interval '24 months'`;
+  await sql`delete from compiles where started_at < now() - interval '24 months'`;
+  await sql`delete from events where at < now() - interval '24 months'`;
+}
+
+const ACTIVITY = [
+  "users_total", "new_users", "active_users", "editors", "sessions", "session_minutes_total", "session_minutes_p50",
+  "session_minutes_p95", "projects_edited", "projects_collaborative", "projects_total", "projects_latex", "projects_typst",
+  "projects_markdown", "projects_created", "compiles", "compiles_failed", "compiles_timed_out", "compiles_recompile",
+  "compile_ms_p50", "compile_ms_p95", "compile_ms_max", "compile_pages_p50", "events", "rolled_up_at",
+];
+
+async function rollUp(day: string) {
+  const start = new Date(`${day}T00:00:00Z`);
+  const from = start.toISOString();
+  const to = new Date(start.getTime() + 86_400_000).toISOString();
+  const minutes = sql`extract(epoch from disconnected_at - connected_at) / 60`;
+  await sql`
+    insert into daily_stats (day, ${sql.unsafe(ACTIVITY.join(", "))})
+    select ${day}::date,
+      (select count(*) from users where created_at < ${to}),
+      (select count(*) from users where created_at >= ${from} and created_at < ${to}),
+      (select case when exists (select 1 from country_seen where period = 'day' and start <= ${day}::date)
+        then (select count(distinct hash) from country_seen where period = 'day' and start = ${day}::date) end),
+      p.editors, p.sessions, p.total, p.p50, p.p95, p.projects,
+      (select count(*) from (select project_id from presence where connected_at >= ${from} and connected_at < ${to} and project_id is not null
+        group by project_id having count(distinct user_id) > 1) x),
+      t.total, t.latex, t.typst, t.markdown,
+      (select count(*) from projects where created_at >= ${from} and created_at < ${to}),
+      c.n, c.failed, c.timed_out, c.recompile, c.p50, c.p95, c.max, c.pages,
+      (select count(*) from events where at >= ${from} and at < ${to}),
+      now()
+    from
+      (select count(distinct user_id) as editors, count(*) as sessions, sum(${minutes}) as total,
+        percentile_cont(0.5) within group (order by ${minutes}) as p50, percentile_cont(0.95) within group (order by ${minutes}) as p95,
+        count(distinct project_id) as projects
+       from presence where connected_at >= ${from} and connected_at < ${to}) p,
+      (select count(*) as total, count(*) filter (where type = 'latex') as latex, count(*) filter (where type = 'typst') as typst,
+        count(*) filter (where type = 'markdown') as markdown
+       from projects where created_at < ${to}) t,
+      (select count(*) as n, count(*) filter (where not ok) as failed, count(*) filter (where timed_out) as timed_out,
+        count(*) filter (where reason = 'recompile') as recompile,
+        percentile_cont(0.5) within group (order by duration_ms) as p50, percentile_cont(0.95) within group (order by duration_ms) as p95,
+        max(duration_ms) as max, percentile_cont(0.5) within group (order by pages) as pages
+       from compiles where started_at >= ${from} and started_at < ${to}) c
+    on conflict (day) do update set ${sql.unsafe(ACTIVITY.map((k) => `${k} = excluded.${k}`).join(", "))}`;
+}
+
+async function dirSize(dir: string): Promise<number> {
+  let total = 0;
+  for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) total += await dirSize(p);
+    else if (e.isFile()) total += (await stat(p)).size;
+  }
+  return total;
+}
+
+// Once a day: each project's size, and the totals against the volume
+async function sampleStorage() {
+  const today = ymd(new Date());
+  const [done] = await sql`select 1 from daily_stats where day = ${today} and database_bytes is not null`;
+  if (done) return;
+  for (const { id } of await sql`select id from projects`) {
+    const [doc] = await sql`select state from documents where project_id = ${id}`;
+    let files = 0;
+    if (doc) {
+      const ydoc = new Y.Doc();
+      Y.applyUpdate(ydoc, doc.state);
+      files = ydoc.getMap("files").size;
+      ydoc.destroy();
+    }
+    const dir = projectDir(id);
+    await sql`insert into storage_samples (day, project_id, document_bytes, blob_bytes, disk_bytes, files)
+      values (${today}, ${id}, ${doc ? doc.state.length : 0}, ${await dirSize(join(dir, ".typewrit", "blobs"))}, ${await dirSize(dir)}, ${files})
+      on conflict (day, project_id) do update set document_bytes = excluded.document_bytes, blob_bytes = excluded.blob_bytes,
+        disk_bytes = excluded.disk_bytes, files = excluded.files`;
+  }
+  const [{ bytes }] = await sql`select pg_database_size(current_database()) as bytes`;
+  const fs = await statfs(projectsRoot);
+  await sql`insert into daily_stats (day, database_bytes, files_bytes, volume_bytes, volume_free_bytes)
+    values (${today}, ${bytes}, ${await dirSize(projectsRoot)}, ${fs.bsize * fs.blocks}, ${fs.bsize * fs.bavail})
+    on conflict (day) do update set database_bytes = excluded.database_bytes, files_bytes = excluded.files_bytes,
+      volume_bytes = excluded.volume_bytes, volume_free_bytes = excluded.volume_free_bytes`;
+}

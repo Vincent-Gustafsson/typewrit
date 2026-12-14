@@ -2,6 +2,8 @@ import { join, posix } from "node:path";
 
 const root = process.env.PROJECTS_DIR ?? "/data/projects";
 
+export const projectsRoot = root;
+
 export const projectDir = (id: string) => join(root, id);
 // Uploads by the SHA-256 of their content; the Yjs document only refers to them
 export const blobPath = (id: string, blob: string) => join(root, id, ".typewrit", "blobs", blob);
