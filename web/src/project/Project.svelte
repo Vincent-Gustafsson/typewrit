@@ -4,6 +4,7 @@
   import { goto } from '$app/navigation';
   import { Splitter, Button, InlineLoading, InlineNotification, Link, HeaderGlobalAction, UserAvatarGroup, UserAvatar } from 'carbon-components-svelte';
   import Share from 'carbon-icons-svelte/lib/Share.svelte';
+  import Loading from './Loading.svelte';
   import DocumentDownload from 'carbon-icons-svelte/lib/DocumentDownload.svelte';
   import ShareDialog from './ShareDialog.svelte';
   import { colorOf, hexOf, initialsOf, type Presence } from '../lib/people';
@@ -436,6 +437,17 @@
       else typstPdf('print');
     }
   }
+  // Full-screen loading screen: always at least a moment (the same for every type), Typst until its first preview
+  let minShown = false;
+  let gaveUp = false;
+  let slowTypst = false;
+  const timers = [setTimeout(() => (minShown = true), 800), setTimeout(() => (gaveUp = true), 45_000), setTimeout(() => (slowTypst = true), 2500)];
+  onDestroy(() => timers.forEach(clearTimeout));
+  $: ready = !!files && (project?.type !== 'typst' || !!svg || errors.length > 0);
+  $: loadingScreen = !notFound && !(minShown && (ready || gaveUp));
+  $: loadingText = !files ? 'Opening your project…' : typst ? 'Starting the Typst compiler…' : 'Almost there…';
+  $: loadingNote = typst && files && slowTypst ? 'The first time it downloads the compiler. After that it\'s cached.' : '';
+
   $: latex = project?.type === 'latex';
   $: typst = project?.type === 'typst';
   $: markdown = project?.type === 'markdown';
@@ -545,7 +557,6 @@
           <PdfView bind:this={viewer} data={pdfData} bind:zoom bind:fit bind:pages />
         {:else}
           <TypstView bind:this={viewer} {svg} bind:zoom bind:fit bind:pages />
-          {#if !svg && !errors.length}<div class="starting"><InlineLoading description="Starting Typst…" /></div>{/if}
         {/if}
         <div class="status">
           {#if errors.length && !errorClosed}
@@ -617,6 +628,10 @@
   </div>
 </Splitter>
 </div>
+{/if}
+
+{#if loadingScreen}
+  <Loading name={project?.name} text={loadingText} note={loadingNote} />
 {/if}
 
 <style>
@@ -695,7 +710,6 @@
     font: 12px/18px "IBM Plex Mono", ui-monospace, monospace; color: var(--cds-text-secondary);
   }
   .log-lines .hit { color: var(--cds-text-error); font-weight: 600; }
-  .starting { position: absolute; top: 16px; left: 16px; z-index: 4; }
   .md-file { margin-left: 12px; color: var(--cds-text-helper); }
 
   /* A grip on the splitter's line, only while the pointer is near (or dragging / keyboard focus) */
