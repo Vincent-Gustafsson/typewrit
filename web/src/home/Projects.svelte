@@ -220,12 +220,12 @@
                     {:else}
                       <a class="name" href="/p/{row.id}" on:click={(e) => open(e, row)}>{row.name}</a>
                     {/if}
-                    <div class="when">
+                    <div class="when" title="{row.role === 'owner' ? '' : `${row.owner} · `}{ago(row.updatedAt)}">
                       {#if others(byId(row.id))}
                         {@const n = others(byId(row.id))}
                         <span class="people" title="{n} collaborator{n === 1 ? '' : 's'}"><UserMultiple size={16} /></span>
                       {/if}
-                      {row.role === 'owner' ? '' : `${row.owner} · `}{ago(row.updatedAt)}
+                      <span class="when-text">{row.role === 'owner' ? '' : `${row.owner} · `}{ago(row.updatedAt)}</span>
                     </div>
                   </div>
                   {@render menu(row)}
@@ -361,8 +361,10 @@
   .info { flex: 1; min-width: 0; }
   .info .name { display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   .when { display: flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 12px; color: var(--cds-text-helper); }
+  .when-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .people { flex: none; }
   .people { display: inline-flex; color: var(--cds-icon-secondary); }
-  .meta :global(.bx--overflow-menu) { width: 40px; height: 40px; flex: none; }
+  .meta :global(.bx--overflow-menu) { width: 32px; height: 40px; flex: none; }
   .block:not(.grid) { box-shadow: none; background: none; }
   .list { border-top: 1px solid var(--cds-border-subtle-01); }
   .item { border-bottom: 1px solid var(--cds-border-subtle-01); }
