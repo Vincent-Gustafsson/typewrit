@@ -8,9 +8,9 @@ export const errorsApi = new Hono();
 
 const hits = new Map<string, { n: number; since: number }>();
 const WINDOW = 60_000;
-const PER_IP = 20;
+const PER_IP = 10;
 let total = { n: 0, since: Date.now() };
-const TOTAL = 300;
+const TOTAL = 60;
 
 // The address is only used to count requests for a minute; it is never logged or shipped
 function allowed(key: string) {
@@ -50,7 +50,7 @@ errorsApi.post("/", async (c) => {
     message,
     stack,
     stack_resolved: stack && scrub(await resolveStack(stack), 6000),
-    part: text(body.where, 60), // which part of the app caught it
+    part: text(body.part, 60), // which part of the app caught it
     route: text(body.route, 80), // a route pattern such as /p/:id, never a real URL
     client_release: text(body.release, 40),
     release,
