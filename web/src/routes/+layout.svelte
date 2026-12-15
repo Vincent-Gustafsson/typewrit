@@ -17,6 +17,7 @@
   import { crumb, me, opening, theme, toggleTheme, welcome } from '../lib/session';
   import { trackPage } from '../lib/umami';
   import Login from '../login/Login.svelte';
+  import LandingC from '../landing/LandingC.svelte';
   import Signup from '../login/Signup.svelte';
   import Account from '../Account.svelte';
   import Loading from '../project/Loading.svelte';
@@ -81,7 +82,7 @@
   const route = $derived.by(() => {
     if (!routeId) return '';
     if (isDoc) return routeId;
-    if (status === 'out') return routeId === '/' ? '/landing' : '/login';
+    if (status === 'out') return routeId === '/' ? '/landing' : routeId === '/join/[token]' ? '/join/:token' : '/login';
     if (status !== 'in') return '';
     if (!signedUp) return '/welcome';
     if (signedUp.blocked) return '/paused';
@@ -134,6 +135,9 @@
 {:else if status === 'out'}
   {#if routeId === '/'}
     {@render children()}
+  {:else if routeId === '/join/[token]'}
+    <!-- Invite links show the landing page; logging in from it comes back here and joins -->
+    <div class="landing-wrap"><LandingC theme={$theme} onToggleTheme={toggleTheme} /></div>
   {:else}
     <Login theme={$theme} onToggleTheme={toggleTheme} />
   {/if}
