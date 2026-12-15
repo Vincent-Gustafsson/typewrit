@@ -1,11 +1,10 @@
 <script lang="ts">
-  // Landing page, variant C: big type, a lot of space, one small live example per point
+  // Landing page: big type, a lot of space, one small live example per point
   import { Button } from 'carbon-components-svelte';
   import Light from 'carbon-icons-svelte/lib/Light.svelte';
   import Asleep from 'carbon-icons-svelte/lib/Asleep.svelte';
   import LogoGlyph from '../lib/LogoGlyph.svelte';
   import { onMount } from 'svelte';
-  import { page } from '$app/state';
   import { InlineNotification } from 'carbon-components-svelte';
   import { takeGoodbye } from '../lib/auth';
   import Footer from '../Footer.svelte';
@@ -18,8 +17,6 @@
   const dark = $derived(theme === 'g100');
   let goodbye = $state(false);
   onMount(() => (goodbye = takeGoodbye()));
-  // Log in comes back to this page (e.g. an invite link)
-  const loginHref = $derived(page.url.pathname === '/' ? '/login' : `/login?${new URLSearchParams({ return: page.url.pathname })}`);
 </script>
 
 <div class="landing">
@@ -27,7 +24,7 @@
     <a class="brand" href="/"><span class="logo" aria-hidden="true"><LogoGlyph /></span>typewrit</a>
     <div class="right">
       <Button kind="ghost" iconDescription={dark ? 'Light theme' : 'Dark theme'} tooltipPosition="bottom" icon={dark ? Light : Asleep} on:click={onToggleTheme} />
-      <Button kind="ghost" href={loginHref}>Log in</Button>
+      <Button kind="ghost" href="#start">Log in</Button>
     </div>
   </nav>
 
@@ -39,7 +36,7 @@
       <h1>Writing reports can be <span class="gradient-text">fun.</span></h1>
       <div class="intro">
         <p class="pitch">An editor for reports and papers. Write LaTeX, Typst or Markdown in your browser, see the result as you type, and write it together with your co-authors.</p>
-        <Providers kind="tertiary" stacked page="c" />
+        <div id="start"><Providers kind="tertiary" stacked page="c" /></div>
         <p class="fine">Free, no password needed. <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
       </div>
     </section>
