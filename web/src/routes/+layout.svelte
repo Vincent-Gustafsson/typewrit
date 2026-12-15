@@ -16,9 +16,8 @@
   import { api, type Me } from '../lib/api';
   import { crumb, me, opening, theme, toggleTheme, welcome } from '../lib/session';
   import { trackPage } from '../lib/umami';
-  import Login from '../login/Login.svelte';
-  import LandingC from '../landing/LandingC.svelte';
-  import Signup from '../login/Signup.svelte';
+  import Landing from '../landing/Landing.svelte';
+  import SignupDialog from '../landing/SignupDialog.svelte';
   import Account from '../Account.svelte';
   import Loading from '../project/Loading.svelte';
   import LogoGlyph from '../lib/LogoGlyph.svelte';
@@ -53,7 +52,7 @@
       await fonts;
       welcome.set(justIn || !sessionStorage.getItem('typewrit-welcomed'));
       me.set(m);
-      setMemberHint(true);
+      setMemberHint(m.signedUp);
       status = 'in';
     } catch (e) {
       if ((e as { status?: number }).status === 401) {
@@ -135,17 +134,16 @@
 {:else if status === 'out'}
   {#if routeId === '/'}
     {@render children()}
-  {:else if routeId === '/join/[token]'}
-    <!-- Invite links show the landing page; logging in from it comes back here and joins -->
-    <div class="landing-wrap"><LandingC theme={$theme} onToggleTheme={toggleTheme} /></div>
   {:else}
-    <Login theme={$theme} onToggleTheme={toggleTheme} />
+    <!-- Any page behind the login shows the landing page; logging in from it comes back here (an invite link joins) -->
+    <div class="landing-wrap"><Landing theme={$theme} onToggleTheme={toggleTheme} /></div>
   {/if}
 {:else if status === 'loading' && routeId === '/'}
   {@render children()}
 {:else if $me && !$me.signedUp}
-  <Signup theme={$theme} onToggleTheme={toggleTheme} suggestedName={$me.suggestedName} tosVersion={$me.tosVersion}
-    onDone={(m) => { welcome.set(true); me.set(m); }} />
+  <div class="landing-wrap"><Landing theme={$theme} onToggleTheme={toggleTheme} /></div>
+  <SignupDialog suggestedName={$me.suggestedName} tosVersion={$me.tosVersion}
+    onDone={(m) => { welcome.set(true); me.set(m); setMemberHint(true); }} />
 {:else if status === 'loading' && routeId === '/p/[id]'}
   <Loading text="Loading project…" handoff />
 {:else if status !== 'loading' || slow}

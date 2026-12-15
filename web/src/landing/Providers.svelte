@@ -2,7 +2,7 @@
   import { Button } from 'carbon-components-svelte';
   import LogoGithub from 'carbon-icons-svelte/lib/LogoGithub.svelte';
   import UserIcon from 'carbon-icons-svelte/lib/User.svelte';
-  import LogoGoogle from '../login/LogoGoogle.svelte';
+  import LogoGoogle from './LogoGoogle.svelte';
   import { config, loginWith, type Provider } from '../lib/auth';
   import { trackEvent } from '../lib/umami';
 
