@@ -41,7 +41,7 @@ web:
 
 # Logs and error reports (UI at errors.typewrit.app, behind the cluster owner's Ingress); off until its Secret exists
 openobserve:
-  enabled: false
+  enabled: true
   image: openobserve/openobserve:v1.2.0
   size: 4Gi
   storageClass: ""
