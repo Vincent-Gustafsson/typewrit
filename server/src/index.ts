@@ -1,4 +1,6 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { matchedRoutes } from "hono/route";
 import { serve } from "@hono/node-server";
 import { db, migrateDb, sql } from "./db/index.ts";
 import { eq } from "drizzle-orm";
@@ -13,14 +15,34 @@ import { countSignup, eventsApi, startJobs } from "./metrics.ts";
 import { adminApi } from "./admin.ts";
 import { cleanupUnfinishedSignups, meApi } from "./account.ts";
 import { keycloakAdmin } from "./keycloak.ts";
+import { errorFields, flushLogs, log } from "./telemetry.ts";
+import { errorsApi } from "./errors.ts";
 
 await migrateDb();
 await closeStalePresence();
 startJobs([cleanupUnfinishedSignups, cleanupSessions]);
 
 const app = new Hono();
+// The pattern of the handler that answered (/api/projects/:id), not the middleware
+const routeOf = (c: Context) => matchedRoutes(c).filter((r) => r.method !== "ALL").at(-1)?.path ?? "unmatched";
 
 app.get("/healthz", (c) => c.text("ok"));
+
+// One line per request: the route pattern, never the URL or who asked
+app.use("*", async (c, next) => {
+  const start = Date.now();
+  await next();
+  const path = c.req.path;
+  if (path === "/healthz" || path === "/readyz") return;
+  const status = c.res.status;
+  log[status >= 500 ? "error" : status >= 400 ? "warn" : "info"]("request", { method: c.req.method, route: routeOf(c), status, ms: Date.now() - start });
+});
+
+app.onError((e, c) => {
+  if (e instanceof HTTPException) return e.getResponse();
+  log.error("unhandled", { method: c.req.method, route: routeOf(c), ...errorFields(e) });
+  return c.json({ error: "server error" }, 500);
+});
 
 // Public configuration for the browser
 app.get("/api/config", (c) =>
@@ -41,6 +63,7 @@ app.get("/readyz", async (c) => {
 
 app.use("/api/*", sameOrigin);
 app.route("/api/auth", authApi);
+app.route("/api/errors", errorsApi);
 
 const api = new Hono<{ Variables: { identity: Identity } }>().basePath("/api");
 api.use("*", authenticated);
@@ -80,15 +103,23 @@ api.route("/me", meApi);
 
 app.route("/", api);
 
-const server = serve({ fetch: app.fetch, port: 3000 }, (i) => console.log(`api on :${i.port}`));
+const server = serve({ fetch: app.fetch, port: 3000 }, (i) => log.info(`api on :${i.port}`));
 await collab.listen();
-console.log("collab on :3001");
-backfillThumbnails().catch((e) => console.error("thumbnail backfill:", e));
-console.log(`keycloak admin api: ${keycloakAdmin ? "on" : "off"}`);
-if (!oidcConfigured) console.error("OIDC_CLIENT_SECRET is not set: logging in will fail");
+log.info("collab on :3001");
+backfillThumbnails().catch((e) => log.error("thumbnail backfill", errorFields(e)));
+log.info(`keycloak admin api: ${keycloakAdmin ? "on" : "off"}`);
+if (!oidcConfigured) log.error("OIDC_CLIENT_SECRET is not set: logging in will fail");
+
+for (const event of ["uncaughtException", "unhandledRejection"] as const)
+  process.on(event, async (e) => {
+    log.error(event, errorFields(e));
+    await flushLogs();
+    process.exit(1);
+  });
 
 process.on("SIGTERM", () => {
   server.close(async () => {
+    await flushLogs();
     await collab.destroy();
     await sql.end({ timeout: 5 });
     process.exit(0);

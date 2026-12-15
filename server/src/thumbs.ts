@@ -7,6 +7,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db } from "./db/index.ts";
 import { projects } from "./db/schema.ts";
 import { pdfPath, thumbPath } from "./files.ts";
+import { errorFields, log } from "./telemetry.ts";
 
 const MIN_GAP = 30_000;
 const TIMEOUT = 10_000;
@@ -41,7 +42,7 @@ async function makeThumbnail(id: string) {
     await rename(tmp, thumbPath(id));
     await db.update(projects).set({ thumbAt: new Date() }).where(eq(projects.id, id));
   } catch (e) {
-    console.error(`thumbnail ${id}:`, e);
+    log.error("thumbnail failed", errorFields(e));
   }
 }
 

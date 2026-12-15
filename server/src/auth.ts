@@ -8,6 +8,7 @@ import { eq, lt } from "drizzle-orm";
 import { db } from "./db/index.ts";
 import { sessions, users } from "./db/schema.ts";
 import { seen } from "./metrics.ts";
+import { errorFields, log } from "./telemetry.ts";
 
 export const TOS_VERSION = 1;
 
@@ -212,7 +213,7 @@ authApi.get("/callback", async (c) => {
     setCookie(c, SESSION_COOKIE, value, { httpOnly: true, secure, sameSite: "Lax", path: "/", maxAge: SESSION_DAYS * 86_400 });
     setCookie(c, "typewrit-just-in", "1", { secure, sameSite: "Lax", path: "/", maxAge: 60 }); // for the intro curtain
   } catch (e) {
-    console.error(`login: ${(e as Error).message}`);
+    log.error("login failed", errorFields(e));
   }
   return c.redirect(safePath(saved.back));
 });
@@ -222,6 +223,6 @@ authApi.post("/logout", async (c) => {
   const value = getCookie(c, SESSION_COOKIE);
   const row = value && (await dropSession(hash(value)));
   deleteCookie(c, SESSION_COOKIE, { path: "/", secure });
-  if (row) await keycloak("/logout", { refresh_token: row.refreshToken }).catch((e) => console.error(`logout: ${e.message}`));
+  if (row) await keycloak("/logout", { refresh_token: row.refreshToken }).catch((e) => log.error("logout failed", errorFields(e)));
   return c.body(null, 204);
 });
