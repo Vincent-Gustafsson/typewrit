@@ -4,7 +4,7 @@ import { sql } from "./db/index.ts";
 import type { Identity, User } from "./auth.ts";
 import { closeConnections, onlineNow } from "./collab.ts";
 import { deleteAccount } from "./account.ts";
-import { TZ } from "./metrics.ts";
+import { measureStorage, TZ } from "./metrics.ts";
 
 type Env = { Variables: { identity: Identity; user: User } };
 
@@ -41,7 +41,7 @@ adminApi.get("/overview", async (c) => {
   const days = await sql`
     select to_char(day, 'YYYY-MM-DD') as day, active_users, new_users, editors, sessions, compiles, compiles_failed,
       compile_ms_p50, compile_ms_p95, session_minutes_p50
-    from daily_stats where rolled_up_at is not null and day > (now() at time zone ${TZ})::date - 91 order by day`;
+    from daily_stats where rolled_up_at is not null and day > (now() at time zone ${TZ})::date - 181 order by day`;
   const active = await sql`
     select period, to_char(start, 'YYYY-MM-DD') as start, count(distinct hash)::int as users
     from country_seen
@@ -54,13 +54,11 @@ adminApi.get("/overview", async (c) => {
     group by country order by users desc, country`;
   const signupCountries = await sql`
     select country, sum(count)::int as users from signup_countries group by country order by users desc, country`;
-  const [storage] = await sql`
-    select to_char(day, 'YYYY-MM-DD') as day, database_bytes::float8 as database_bytes, files_bytes::float8 as files_bytes,
-      volume_bytes::float8 as volume_bytes, volume_free_bytes::float8 as volume_free_bytes
-    from daily_stats where database_bytes is not null order by day desc limit 1`;
+  const live = await measureStorage();
+  const storage = { at: live.at, database_bytes: live.databaseBytes, files_bytes: live.filesBytes, volume_bytes: live.volumeBytes, volume_free_bytes: live.volumeFreeBytes };
   const storageDays = await sql`
     select to_char(day, 'YYYY-MM-DD') as day, database_bytes::float8 as database_bytes, files_bytes::float8 as files_bytes
-    from daily_stats where database_bytes is not null and day > (now() at time zone ${TZ})::date - 91 order by day`;
+    from daily_stats where database_bytes is not null and day > (now() at time zone ${TZ})::date - 181 order by day`;
   const biggestProjects = await sql`
     select p.id, p.name, u.name as owner, s.bytes::float8 as bytes, s.files
     from (${latestSizes}) s join projects p on p.id = s.project_id
@@ -70,7 +68,8 @@ adminApi.get("/overview", async (c) => {
     select u.id, u.name, sum(s.bytes)::float8 as bytes, count(*)::int as projects
     from (${latestSizes}) s join project_members m on m.project_id = s.project_id and m.role = 'owner' join users u on u.id = m.user_id
     group by u.id, u.name order by bytes desc limit 10`;
-  return c.json({ now: onlineNow(), today, days, active, countries, signupCountries, storage: storage ?? null, storageDays, biggestProjects, biggestUsers });
+  const [{ sample_day }] = await sql`select to_char(max(day), 'YYYY-MM-DD') as sample_day from storage_samples`;
+  return c.json({ now: onlineNow(), sampleDay: sample_day, today, days, active, countries, signupCountries, storage, storageDays, biggestProjects, biggestUsers });
 });
 
 adminApi.get("/users", async (c) => {
