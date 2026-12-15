@@ -7,6 +7,7 @@ import { projectDir } from "./files.ts";
 import { deleteKeycloakUser, keycloakAdmin, providerUsers } from "./keycloak.ts";
 import { projectEntries } from "./sharing.ts";
 import { zip } from "./zip.ts";
+import { errorFields, log } from "./telemetry.ts";
 
 /** Deletes a user, the projects they own and their Keycloak user. Returns null if there was no such user. */
 export async function deleteAccount(id: string) {
@@ -25,7 +26,7 @@ export async function deleteAccount(id: string) {
   } catch (e) {
     keycloak = (e as Error).message;
   }
-  if (keycloak !== "deleted") console.error(`account ${id}: Keycloak user ${keycloak}`);
+  if (keycloak !== "deleted") log.error("account: Keycloak user not deleted", { keycloak });
   return { projects: owned.length, keycloak };
 }
 

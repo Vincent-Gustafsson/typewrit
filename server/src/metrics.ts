@@ -7,6 +7,7 @@ import { db, sql } from "./db/index.ts";
 import { events } from "./db/schema.ts";
 import type { User } from "./auth.ts";
 import { blobPath, projectDir, projectsRoot } from "./files.ts";
+import { errorFields, log } from "./telemetry.ts";
 
 // Days, weeks and months are calendar periods in this time zone
 export const TZ = process.env.METRICS_TIMEZONE ?? "Europe/Stockholm";
@@ -48,7 +49,7 @@ export function seen(user: User, countryHeader?: string) {
   counted.set(user.id, day);
   record(user.id, country(countryHeader)).catch((e) => {
     counted.delete(user.id);
-    console.error("metrics:", e);
+    log.error("metrics", errorFields(e));
   });
 }
 
@@ -96,7 +97,7 @@ export function startJobs(more: (() => Promise<unknown>)[] = []) {
     running = true;
     jobs()
       .then(async () => { for (const job of more) await job(); })
-      .catch((e) => console.error("metrics job:", e))
+      .catch((e) => log.error("metrics job", errorFields(e)))
       .finally(() => (running = false));
   };
   tick();
@@ -237,5 +238,5 @@ async function removeOrphanBlobs() {
       count++;
     }
   }
-  if (count) console.log(`removed ${count} unused uploads, freed ${freed} bytes`);
+  if (count) log.info("removed unused uploads", { count, freed });
 }

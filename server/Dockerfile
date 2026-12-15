@@ -12,6 +12,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY src src
 USER texlive
+ARG RELEASE=dev
+ENV RELEASE=$RELEASE
 ENV PROJECTS_DIR=/data/projects
 EXPOSE 3000 3001
 CMD ["node", "src/index.ts"]

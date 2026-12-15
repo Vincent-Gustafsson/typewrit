@@ -9,6 +9,7 @@ import { db } from "./db/index.ts";
 import { compiles, projects } from "./db/schema.ts";
 import { blobPath, manifestPath, pdfPath, projectDir, safePath } from "./files.ts";
 import { requestThumbnail } from "./thumbs.ts";
+import { errorFields, log } from "./telemetry.ts";
 
 const TIMEOUT = 20_000;
 const engines: Record<string, string> = { pdflatex: "-pdf", xelatex: "-pdfxe", lualatex: "-pdflua" };
@@ -87,9 +88,9 @@ export async function compileNow(id: string, doc: Y.Doc, notify: Notify, reason:
     await db.insert(compiles).values({
       projectId: id, userId: by ?? null, reason, engine: project.engine ?? "pdflatex",
       startedAt, durationMs, ok: result.ok, timedOut: result.timedOut, pages: result.pages,
-    }).catch((e) => console.error("compiles insert:", e));
+    }).catch((e) => log.error("compiles insert", errorFields(e)));
   } catch (e) {
-    console.error(`compile ${id}:`, e);
+    log.error("compile failed", errorFields(e));
   } finally {
     s.running = false;
     const again = s.again;

@@ -12,6 +12,7 @@
     "@hocuspocus/extension-database": "^4.10.0",
     "@hocuspocus/server": "^4.10.0",
     "@hono/node-server": "^2.1.11",
+    "@jridgewell/trace-mapping": "^0.3.31",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.0",
     "jose": "^6.3.1",
