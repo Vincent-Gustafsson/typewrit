@@ -8,6 +8,7 @@
   import type { Awareness } from 'y-protocols/awareness';
   import { registerLatex } from '../lib/latex-language';
   import { registerTypst } from '../lib/typst-language';
+  import { hexOf } from '../lib/people';
   import { applyCarbonTheme } from '../lib/monaco-theme';
   import { editorSettings, type EditorSettings } from '../lib/editor-settings';
   import { kits, languageOf, toSnippet, usePackage, type Snippet } from '../lib/kits';
@@ -35,7 +36,7 @@
   let editor = $state.raw<monaco.editor.IStandaloneCodeEditor>();
 
   // Where someone else's cursor is (y-monaco keeps it in their awareness as a Yjs relative position)
-  type Remote = { user?: { color: string }; file?: string; selection?: { head?: Y.RelativePosition } };
+  type Remote = { user?: { id: string }; file?: string; selection?: { head?: Y.RelativePosition } };
   function cursorOf(s: Remote) {
     const model = editor?.getModel();
     if (!model || !text.doc || !s.selection?.head) return;
@@ -51,7 +52,7 @@
     for (const [client, s] of awareness.getStates() as Map<number, Remote>) {
       if (client === awareness.clientID || s.file !== path || !s.user) continue;
       const at = cursorOf(s);
-      if (at) out.push({ range: new monaco.Range(at.lineNumber, 1, at.lineNumber, 1), options: { overviewRuler: { color: s.user.color, position: monaco.editor.OverviewRulerLane.Full } } });
+      if (at) out.push({ range: new monaco.Range(at.lineNumber, 1, at.lineNumber, 1), options: { overviewRuler: { color: hexOf(s.user.id, theme === 'g100'), position: monaco.editor.OverviewRulerLane.Full } } });
     }
     (marks ??= editor.createDecorationsCollection()).set(out);
   }
@@ -285,7 +286,7 @@
 
   // Their lines follow them as they move or as anyone types, and go when they switch file or leave
   $effect(() => {
-    void [editor, text, path];
+    void [editor, text, path, theme];
     showMarks();
     awareness?.on('change', showMarks);
     text.doc?.on('update', showMarks);

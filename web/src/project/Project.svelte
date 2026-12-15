@@ -88,15 +88,17 @@
   });
   $: online = new Set([user.id, ...others.map((o) => o.id)]);
   // One avatar per person, even with two tabs open
-  $: people = [...new Map(others.filter((o) => o.id !== user.id).map((o) => [o.id, o])).values()];
+  // Colours follow our theme, whatever theme the other person's browser has
+  $: coloured = others.map((o) => ({ ...o, color: hexOf(o.id, theme === 'g100') }));
+  $: people = [...new Map(coloured.filter((o) => o.id !== user.id).map((o) => [o.id, o])).values()];
   // Dots in the file tree: who has which file open
-  $: present = others.reduce<Record<string, string[]>>((m, o) => {
+  $: present = coloured.reduce<Record<string, string[]>>((m, o) => {
     if (o.file) (m[o.file] ??= []).includes(o.color) || m[o.file].push(o.color);
     return m;
   }, {});
   // Their cursors and selections in the editor: y-monaco draws them with a class per client
   const clean = (s: string) => s.replace(/[<>"\\\n]/g, '');
-  $: cursorCss = others
+  $: cursorCss = coloured
     .map(({ client, name, color }) => `
       .yRemoteSelection-${client} { background-color: ${color}40; }
       .yRemoteSelectionHead-${client} { position: absolute; height: 100%; box-sizing: border-box; border-left: 2px solid ${color}; }
