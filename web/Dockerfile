@@ -8,6 +8,9 @@ COPY . .
 CMD ["npm", "run", "dev"]
 
 FROM dev AS build
+# The release (the image's short sha), sent along with browser error reports
+ARG RELEASE=dev
+ENV VITE_RELEASE=$RELEASE
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
