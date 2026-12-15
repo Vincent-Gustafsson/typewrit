@@ -16,7 +16,7 @@ J='Content-Type: application/json'
 
 call() { curl -sS -u "$OPENOBSERVE_AUTH" -H "$J" "$@"; }
 
-TEMPLATE='{"name":"discord","type":"http","isDefault":false,"title":"","body":"{\"content\":\"[{alert_name}] {stream_name}: {alert_count} matches in the last {alert_period} min (alert limit: {alert_threshold})\"}"}'
+TEMPLATE='{"name":"discord","type":"http","isDefault":false,"title":"","body":"{\"content\":\"[{alert_name}] {stream_name}: {alert_count} matches in the last {alert_period} min\"}"}'
 call -X POST "$API/$ORG/alerts/templates" -d "$TEMPLATE" >/dev/null 2>&1 || true
 call -X PUT "$API/$ORG/alerts/templates/discord" -d "$TEMPLATE" >/dev/null
 
@@ -40,5 +40,5 @@ alert() {
   echo
 }
 
-alert server-errors server level = error 10 5
-alert browser-errors browser kind != "" 10 10
+alert server-errors server level = error 10 0
+alert browser-errors browser kind != "" 10 1
