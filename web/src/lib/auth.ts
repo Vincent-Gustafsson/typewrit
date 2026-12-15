@@ -31,9 +31,11 @@ export function takeGoodbye() {
   return goodbye;
 }
 
-// Comes back to this page afterwards (e.g. an invite link)
-export const loginWith = (provider: Provider) =>
-  location.assign(`/api/auth/login?${new URLSearchParams({ provider, return: location.pathname })}`);
+// Comes back to this page afterwards (e.g. an invite link), or to the page in ?return= (the login page reached from one)
+export function loginWith(provider: Provider) {
+  const back = new URLSearchParams(location.search).get('return') ?? location.pathname;
+  location.assign(`/api/auth/login?${new URLSearchParams({ provider, return: back })}`);
+}
 
 export async function logout() {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});

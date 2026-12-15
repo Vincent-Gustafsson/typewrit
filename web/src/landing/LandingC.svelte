@@ -5,6 +5,7 @@
   import Asleep from 'carbon-icons-svelte/lib/Asleep.svelte';
   import LogoGlyph from '../lib/LogoGlyph.svelte';
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
   import { InlineNotification } from 'carbon-components-svelte';
   import { takeGoodbye } from '../lib/auth';
   import Footer from '../Footer.svelte';
@@ -17,6 +18,8 @@
   const dark = $derived(theme === 'g100');
   let goodbye = $state(false);
   onMount(() => (goodbye = takeGoodbye()));
+  // Log in comes back to this page (e.g. an invite link)
+  const loginHref = $derived(page.url.pathname === '/' ? '/login' : `/login?${new URLSearchParams({ return: page.url.pathname })}`);
 </script>
 
 <div class="landing">
@@ -24,7 +27,7 @@
     <a class="brand" href="/"><span class="logo" aria-hidden="true"><LogoGlyph /></span>typewrit</a>
     <div class="right">
       <Button kind="ghost" iconDescription={dark ? 'Light theme' : 'Dark theme'} tooltipPosition="bottom" icon={dark ? Light : Asleep} on:click={onToggleTheme} />
-      <Button kind="ghost" href="/login">Log in</Button>
+      <Button kind="ghost" href={loginHref}>Log in</Button>
     </div>
   </nav>
 
