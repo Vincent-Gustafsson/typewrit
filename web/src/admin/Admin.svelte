@@ -1,32 +1,18 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import {
-    Tabs, Tab, TabContent, Search, DataTable, DataTableSkeleton, OverflowMenu, OverflowMenuItem, Modal, InlineNotification, Tag,
-  } from 'carbon-components-svelte';
-  import { LineChart, BarChartStacked, BarChartSimple } from '@carbon/charts-svelte';
-  import '@carbon/charts-svelte/styles.css';
+  import { Modal } from 'carbon-components-svelte';
   import { api, json } from '../lib/api';
+  import Overview from './Overview.svelte';
+  import { bytes, LOCALE } from './format';
+  import type { Overview as OverviewData } from './types';
+  import { palettes } from './theme';
 
   export let theme: 'g10' | 'g100';
   export let me: string; // can't block or delete themselves
 
-  type Day = {
-    day: string; active_users: number | null; new_users: number; editors: number; sessions: number;
-    compiles: number; compiles_failed: number; compile_ms_p50: number | null; compile_ms_p95: number | null;
-  };
-  type Overview = {
-    now: { connections: number; people: number; projects: number };
-    today: { active: number; signups: number; compiles: number; failed: number; users: number; blocked: number; projects: number };
-    days: Day[];
-    active: { period: 'week' | 'month'; start: string; users: number }[];
-    countries: { country: string; users: number }[];
-    signupCountries: { country: string; users: number }[];
-    storage: { day: string; database_bytes: number; files_bytes: number; volume_bytes: number; volume_free_bytes: number } | null;
-    storageDays: { day: string; database_bytes: number; files_bytes: number }[];
-    biggestProjects: { id: string; name: string; owner: string | null; bytes: number; files: number }[];
-    biggestUsers: { id: string; name: string; bytes: number; projects: number }[];
-  };
+  $: pal = palettes[theme];
+
   type UserRow = {
     id: string; name: string; email: string | null; created_at: number; last_active_at: number | null; blocked_at: number | null;
     owned: number; shared: number; bytes: number;
@@ -45,8 +31,8 @@
   let error = '';
   const fail = (e: unknown) => (error = (e as Error).message);
 
-  let overview: Overview | undefined;
-  const loadOverview = () => api<Overview>('/admin/overview').then((o) => (overview = o), fail);
+  let overview: OverviewData | undefined;
+  const loadOverview = () => api<OverviewData>('/admin/overview').then((o) => (overview = o), fail);
   loadOverview();
   const timer = setInterval(() => selected === 0 && loadOverview(), 30_000);
   onDestroy(() => clearInterval(timer));
@@ -83,17 +69,8 @@
     } catch (e) { fail(e); }
   }
 
-  function bytes(n: number | null | undefined) {
-    if (n == null) return '–';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let i = 0;
-    while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
-    return `${n < 10 && i ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
-  }
   // 13 Dec 2026, 14:05 in the browser's time zone
-  const LOCALE = 'en-GB';
   const dateFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' });
-  const dayFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' });
   const date = (ms: number | null) => (ms == null ? '–' : dateFmt.format(ms));
   function ago(ms: number | null) {
     if (ms == null) return 'never';
@@ -103,172 +80,144 @@
     if (min < 48 * 60) return `${Math.round(min / 60)} h ago`;
     return date(ms);
   }
-  const regions = new Intl.DisplayNames([LOCALE], { type: 'region' });
-  const countryName = (code: string) => {
-    if (code === 'XX') return 'Unknown';
-    if (code === 'T1') return 'Tor';
-    try { return regions.of(code) ?? code; } catch { return code; }
-  };
   const typeName: Record<string, string> = { latex: 'LaTeX', typst: 'Typst', markdown: 'Markdown' };
 
-  // Carbon Charts checks these at runtime; its option types want enums for plain strings
-  const base = (theme: string, title: string, left: string, extra: object = {}): any => ({
-    title, theme, height: '280px', toolbar: { enabled: false }, animations: false, locale: { code: LOCALE },
-    legend: { alignment: 'left' },
-    axes: { bottom: { mapsTo: 'date', scaleType: 'time', ticks: { formatter: (d: Date) => dayFmt.format(d) } }, left: { mapsTo: 'value', title: left } },
-    ...extra,
-  });
-  // A UTC day drawn as that date in local time (else the axis says 1:00 AM)
-  const at = (day: string) => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d); };
-  $: days = overview?.days ?? [];
-  $: activeData = days.flatMap((d) => [
-    ...(d.active_users == null ? [] : [{ group: 'Active users', date: at(d.day), value: d.active_users }]),
-    { group: 'Editing', date: at(d.day), value: d.editors },
-    { group: 'New users', date: at(d.day), value: d.new_users },
-  ]);
-  $: periodData = (overview?.active ?? []).map((a) => ({ group: a.period === 'week' ? 'Weekly' : 'Monthly', date: at(a.start), value: a.users }));
-  $: compileData = days.flatMap((d) => [
-    { group: 'Succeeded', date: at(d.day), value: d.compiles - d.compiles_failed },
-    { group: 'Failed', date: at(d.day), value: d.compiles_failed },
-  ]);
-  $: timeData = days.flatMap((d) =>
-    d.compile_ms_p50 == null ? [] : [
-      { group: 'Median', date: at(d.day), value: d.compile_ms_p50 / 1000 },
-      { group: '95th percentile', date: at(d.day), value: (d.compile_ms_p95 ?? 0) / 1000 },
-    ]);
-  $: storageData = (overview?.storageDays ?? []).flatMap((s) => [
-    { group: 'Database', date: at(s.day), value: s.database_bytes / 1024 ** 2 },
-    { group: 'Files', date: at(s.day), value: s.files_bytes / 1024 ** 2 },
-  ]);
-  const countryBars = (list: { country: string; users: number }[]) =>
-    list.slice(0, 12).map((c) => ({ group: countryName(c.country), value: c.users }));
-  const barsOptions = (theme: string, title: string): any => ({
-    title, theme, height: '280px', toolbar: { enabled: false }, animations: false, locale: { code: LOCALE }, legend: { enabled: false },
-    axes: { left: { mapsTo: 'group', scaleType: 'labels' }, bottom: { mapsTo: 'value', title: 'Users' } },
-  });
+  type Column = { key: string; label: string; sortable?: boolean; right?: boolean };
+  const userColumns: Column[] = [
+    { key: 'name', label: 'Name' }, { key: 'created_at', label: 'Joined' }, { key: 'last_active_at', label: 'Last active' },
+    { key: 'owned', label: 'Projects' }, { key: 'bytes', label: 'Storage' }, { key: 'actions', label: '', sortable: false },
+  ];
+  const projectColumns: Column[] = [
+    { key: 'name', label: 'Project' }, { key: 'owner', label: 'Owner' }, { key: 'members', label: 'People' },
+    { key: 'bytes', label: 'Size' }, { key: 'compiles', label: 'Compiles (30 days)' }, { key: 'last_failure', label: 'Last failed compile' },
+    { key: 'updated_at', label: 'Last edited' },
+  ];
 
-  $: used = overview?.storage ? overview.storage.files_bytes + overview.storage.database_bytes : null;
-  $: week = overview?.active.filter((a) => a.period === 'week').at(-1)?.users ?? 0;
-  $: month = overview?.active.filter((a) => a.period === 'month').at(-1)?.users ?? 0;
+  // Click a heading to sort; empty values always last
+  let sort: Record<'users' | 'projects', { key: string; dir: 1 | -1 }> = { users: { key: 'last_active_at', dir: -1 }, projects: { key: 'updated_at', dir: -1 } };
+  function sortBy(table: 'users' | 'projects', key: string) {
+    const s = sort[table];
+    sort = { ...sort, [table]: { key, dir: s.key === key ? (-s.dir as 1 | -1) : key === 'name' || key === 'owner' ? 1 : -1 } };
+  }
+  function ordered<T extends Record<string, any>>(rows: T[], { key, dir }: { key: string; dir: 1 | -1 }) {
+    return [...rows].sort((a, b) => {
+      const x = a[key] ?? null, y = b[key] ?? null;
+      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+      return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir;
+    });
+  }
+  $: userRows = users ? ordered(users, sort.users) : [];
+  $: projectRows = projects ? ordered(projects, sort.projects) : [];
 
-  const userHeaders = [
-    { key: 'name', value: 'Name' }, { key: 'created_at', value: 'Joined' }, { key: 'last_active_at', value: 'Last active' },
-    { key: 'owned', value: 'Projects' }, { key: 'bytes', value: 'Storage' }, { key: 'actions', empty: true, sort: false },
-  ] as const;
-  const projectHeaders = [
-    { key: 'name', value: 'Project' }, { key: 'owner', value: 'Owner' }, { key: 'members', value: 'People' },
-    { key: 'bytes', value: 'Size' }, { key: 'compiles', value: 'Compiles (30 days)' }, { key: 'last_failure', value: 'Last failed compile' },
-    { key: 'updated_at', value: 'Last edited' },
-  ] as const;
+  // The row menu (Block / Delete)
+  let menuFor: string | undefined;
+  function menuKey(e: KeyboardEvent) { if (e.key === 'Escape') menuFor = undefined; }
 </script>
 
-<div class="admin">
+<svelte:window on:click={() => (menuFor = undefined)} on:keydown={menuKey} />
+
+<div class="admin" style:--text={pal.text} style:--muted={pal.muted} style:--card={pal.card} style:--border={pal.border} style:--hover={pal.hover}
+  style:--blue={pal.blue} style:--soft={pal.soft} style:--red={pal.red} style:--green={pal.green}>
   <h1>Admin</h1>
   {#if error}
-    <InlineNotification kind="error" lowContrast title="Something went wrong" subtitle={error} on:close={() => (error = '')} />
+    <div class="notice" role="alert"><span><strong>Something went wrong</strong> {error}</span><button aria-label="Close" on:click={() => (error = '')}>×</button></div>
   {/if}
 
-  <Tabs bind:selected>
-    <Tab label="Overview" />
-    <Tab label="Users" />
-    <Tab label="Projects" />
-    <svelte:fragment slot="content">
-      <TabContent>
-        {#if overview}
-          <div class="tiles">
-            <div class="tile"><span>Online now</span><strong>{overview.now.people}</strong><small>in {overview.now.projects} {overview.now.projects === 1 ? 'project' : 'projects'}</small></div>
-            <div class="tile"><span>Active today</span><strong>{overview.today.active}</strong><small>{week} this week · {month} this month</small></div>
-            <div class="tile"><span>Users</span><strong>{overview.today.users}</strong><small>{overview.today.signups} new today{overview.today.blocked ? ` · ${overview.today.blocked} blocked` : ''}</small></div>
-            <div class="tile"><span>Projects</span><strong>{overview.today.projects}</strong><small>&nbsp;</small></div>
-            <div class="tile"><span>Compiles today</span><strong>{overview.today.compiles}</strong><small>{overview.today.failed} failed</small></div>
-            <div class="tile"><span>Storage</span><strong>{bytes(used)}</strong><small>{overview.storage ? `${bytes(overview.storage.files_bytes)} files · ${bytes(overview.storage.database_bytes)} database` : 'not sampled yet'}</small>{#if overview.storage}<small>{bytes(overview.storage.volume_free_bytes)} free on the disk</small>{/if}</div>
-          </div>
+  <div class="tabs" role="tablist" aria-label="Admin">
+    {#each ['Overview', 'Users', 'Projects'] as label, i}
+      <button role="tab" aria-selected={selected === i} class:on={selected === i} on:click={() => (selected = i)}>{label}</button>
+    {/each}
+  </div>
 
+  {#if selected === 0}
+    {#if overview}
+      <Overview {overview} {theme} />
+    {:else if !error}
+      <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+    {/if}
 
-          <div class="charts">
-            <div class="chart"><LineChart data={activeData} options={base(theme, 'People per day', 'People', { curve: 'curveMonotoneX' })} /></div>
-            <div class="chart"><LineChart data={periodData} options={base(theme, 'Active users per week and month', 'People', { points: { enabled: true } })} /></div>
-            <div class="chart"><BarChartStacked data={compileData} options={base(theme, 'Compiles per day', 'Compiles')} /></div>
-            <div class="chart">{#if timeData.length}<LineChart data={timeData} options={base(theme, 'Compile time', 'Seconds', { curve: 'curveMonotoneX' })} />{:else}<div class="chart-empty"><h3>Compile time</h3><p>Nothing counted yet.</p></div>{/if}</div>
-            <div class="chart">{#if countryBars(overview.countries).length}<BarChartSimple data={countryBars(overview.countries)} options={barsOptions(theme, 'Active this month, by country')} />{:else}<div class="chart-empty"><h3>Active this month, by country</h3><p>Nothing counted yet.</p></div>{/if}</div>
-            <div class="chart">{#if countryBars(overview.signupCountries).length}<BarChartSimple data={countryBars(overview.signupCountries)} options={barsOptions(theme, 'Sign-ups by country (all time)')} />{:else}<div class="chart-empty"><h3>Sign-ups by country (all time)</h3><p>Nothing counted yet.</p></div>{/if}</div>
-            <div class="chart">{#if storageData.length}<LineChart data={storageData} options={base(theme, 'Storage', 'MB', { curve: 'curveMonotoneX' })} />{:else}<div class="chart-empty"><h3>Storage</h3><p>Nothing counted yet.</p></div>{/if}</div>
-          </div>
-
-          <div class="lists">
-            <section class="block">
-              <h2>Biggest projects</h2>
-              {#each overview.biggestProjects as p}
-                <div class="row"><span>{p.name} <small>{p.owner ?? '–'} · {p.files} {p.files === 1 ? 'file' : 'files'}</small></span><span>{bytes(p.bytes)}</span></div>
-              {:else}<p class="empty">No sample yet.</p>{/each}
-            </section>
-            <section class="block">
-              <h2>Biggest users</h2>
-              {#each overview.biggestUsers as u}
-                <div class="row"><span>{u.name} <small>{u.projects} {u.projects === 1 ? 'project' : 'projects'}</small></span><span>{bytes(u.bytes)}</span></div>
-              {:else}<p class="empty">No sample yet.</p>{/each}
-            </section>
-          </div>
-        {:else if !error}
-          <DataTableSkeleton showHeader={false} showToolbar={false} columns={3} rows={3} />
-        {/if}
-      </TabContent>
-
-      <TabContent>
-        <div class="search"><Search size="lg" placeholder="Search by name or email" bind:value={userQuery} on:input={searchUsers} on:clear={searchUsers} /></div>
-        <div class="block users">
-          {#if users}
-            <DataTable sortable headers={userHeaders} rows={users}>
-              <svelte:fragment slot="cell" let:cell let:row>
-                {#if cell.key === 'name'}
-                  <div class="name">{row.name} {#if row.blocked_at}<Tag size="sm" type="red">Blocked</Tag>{/if}</div>
-                  <div class="sub">{row.email ?? ''}</div>
-                {:else if cell.key === 'created_at'}{date(cell.value)}
-                {:else if cell.key === 'last_active_at'}{ago(cell.value)}
-                {:else if cell.key === 'owned'}{row.owned} own{row.shared ? ` · ${row.shared} shared` : ''}
-                {:else if cell.key === 'bytes'}{bytes(cell.value)}
-                {:else if cell.key === 'actions'}
-                  {#if row.id !== me}
-                    <OverflowMenu flipped iconDescription="Actions">
-                      <OverflowMenuItem text={row.blocked_at ? 'Unblock' : 'Block'} on:click={() => block(row as UserRow, !row.blocked_at)} />
-                      <OverflowMenuItem danger text="Delete" on:click={() => (deleting = row as UserRow)} />
-                    </OverflowMenu>
+  {:else if selected === 1}
+    <div class="tools"><input class="search" type="search" placeholder="Search by name or email" aria-label="Search users" bind:value={userQuery} on:input={searchUsers} /></div>
+    <div class="card">
+      {#if users}
+        <div class="scroll">
+          <table>
+            <thead><tr>
+              {#each userColumns as c}
+                <th aria-sort={sort.users.key === c.key ? (sort.users.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                  {#if c.sortable === false}<span class="sr">Actions</span>{:else}
+                    <button on:click={() => sortBy('users', c.key)}>{c.label}{#if sort.users.key === c.key}<span aria-hidden="true">{sort.users.dir === 1 ? ' ↑' : ' ↓'}</span>{/if}</button>
                   {/if}
-                {:else}{cell.value}{/if}
-              </svelte:fragment>
-            </DataTable>
-            {#if !users.length}<p class="empty">Nobody matches.</p>{/if}
-          {:else if !error}
-            <DataTableSkeleton showHeader={false} showToolbar={false} columns={5} rows={4} />
-          {/if}
+                </th>
+              {/each}
+            </tr></thead>
+            <tbody>
+              {#each userRows as row (row.id)}
+                <tr>
+                  <td><div class="name">{row.name}{#if row.blocked_at}<span class="tag">Blocked</span>{/if}</div><div class="sub">{row.email ?? ''}</div></td>
+                  <td>{date(row.created_at)}</td>
+                  <td>{ago(row.last_active_at)}</td>
+                  <td>{row.owned} own{row.shared ? ` · ${row.shared} shared` : ''}</td>
+                  <td>{bytes(row.bytes)}</td>
+                  <td class="act">
+                    {#if row.id !== me}
+                      <div class="menu">
+                        <button class="dots" aria-label="Actions for {row.name}" aria-haspopup="menu" aria-expanded={menuFor === row.id}
+                          on:click|stopPropagation={() => (menuFor = menuFor === row.id ? undefined : row.id)}>⋯</button>
+                        {#if menuFor === row.id}
+                          <div class="pop" role="menu">
+                            <button role="menuitem" on:click={() => { menuFor = undefined; block(row, !row.blocked_at); }}>{row.blocked_at ? 'Unblock' : 'Block'}</button>
+                            <button role="menuitem" class="danger" on:click={() => { menuFor = undefined; deleting = row; }}>Delete</button>
+                          </div>
+                        {/if}
+                      </div>
+                    {/if}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
         </div>
-      </TabContent>
+        {#if !users.length}<p class="empty">Nobody matches.</p>{/if}
+      {:else if !error}
+        <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+      {/if}
+    </div>
 
-      <TabContent>
-        <div class="search"><Search size="lg" placeholder="Search by project or owner" bind:value={projectQuery} on:input={searchProjects} on:clear={searchProjects} /></div>
-        <div class="block">
-          {#if projects}
-            <DataTable sortable headers={projectHeaders} rows={projects}>
-              <svelte:fragment slot="cell" let:cell let:row>
-                {#if cell.key === 'name'}
-                  <div class="name">{row.name}</div>
-                  <div class="sub">{typeName[row.type] ?? row.type}</div>
-                {:else if cell.key === 'owner'}{cell.value ?? '–'}
-                {:else if cell.key === 'bytes'}{bytes(cell.value)}{#if row.files != null}<div class="sub">{row.files} {row.files === 1 ? 'file' : 'files'}</div>{/if}
-                {:else if cell.key === 'compiles'}{row.type === 'latex' ? `${row.compiles}${row.failed ? ` · ${row.failed} failed` : ''}` : '–'}
-                {:else if cell.key === 'last_failure'}{row.type === 'latex' ? ago(cell.value) : '–'}
-                {:else if cell.key === 'updated_at'}{ago(cell.value)}
-                {:else}{cell.value}{/if}
-              </svelte:fragment>
-            </DataTable>
-            {#if !projects.length}<p class="empty">Nothing matches.</p>{/if}
-          {:else if !error}
-            <DataTableSkeleton showHeader={false} showToolbar={false} columns={6} rows={4} />
-          {/if}
+  {:else}
+    <div class="tools"><input class="search" type="search" placeholder="Search by project or owner" aria-label="Search projects" bind:value={projectQuery} on:input={searchProjects} /></div>
+    <div class="card">
+      {#if projects}
+        <div class="scroll">
+          <table>
+            <thead><tr>
+              {#each projectColumns as c}
+                <th aria-sort={sort.projects.key === c.key ? (sort.projects.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                  <button on:click={() => sortBy('projects', c.key)}>{c.label}{#if sort.projects.key === c.key}<span aria-hidden="true">{sort.projects.dir === 1 ? ' ↑' : ' ↓'}</span>{/if}</button>
+                </th>
+              {/each}
+            </tr></thead>
+            <tbody>
+              {#each projectRows as row (row.id)}
+                <tr>
+                  <td><div class="name">{row.name}</div><div class="sub">{typeName[row.type] ?? row.type}</div></td>
+                  <td>{row.owner ?? '–'}</td>
+                  <td>{row.members}</td>
+                  <td>{bytes(row.bytes)}{#if row.files != null}<div class="sub">{row.files} {row.files === 1 ? 'file' : 'files'}</div>{/if}</td>
+                  <td>{row.type === 'latex' ? `${row.compiles}${row.failed ? ` · ${row.failed} failed` : ''}` : '–'}</td>
+                  <td>{row.type === 'latex' ? ago(row.last_failure) : '–'}</td>
+                  <td>{ago(row.updated_at)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
         </div>
-      </TabContent>
-    </svelte:fragment>
-  </Tabs>
+        {#if !projects.length}<p class="empty">Nothing matches.</p>{/if}
+      {:else if !error}
+        <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <Modal
@@ -291,43 +240,51 @@
 </Modal>
 
 <style>
-  .admin { max-width: 1312px; margin: 0 auto; padding: 32px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
-  h1 { font-size: 32px; font-weight: 300; line-height: 40px; }
-  h2 { font-size: 16px; font-weight: 600; padding: 16px; }
-  .admin :global(.bx--tab-content) { padding: 0; }
-  .chart-empty h3 { font-size: 16px; font-weight: 600; }
-  .chart-empty p { margin-top: 16px; color: var(--cds-text-secondary); }
+  .admin { max-width: 1312px; margin: 0 auto; padding: 32px 16px 48px; color: var(--text); }
+  h1 { font-size: 28px; font-weight: 600; line-height: 36px; }
 
-  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; margin: 24px 0 16px; }
-  .tile { display: flex; flex-direction: column; gap: 4px; padding: 16px; background: var(--cds-background); box-shadow: var(--surface-shadow); }
-  .tile span { font-size: 12px; color: var(--cds-text-secondary); }
-  .tile strong { font-size: 32px; font-weight: 300; line-height: 40px; }
-  .tile small { font-size: 12px; color: var(--cds-text-helper); }
+  .tabs { display: flex; gap: 4px; margin-top: 16px; border-bottom: 1px solid var(--border); }
+  .tabs button { padding: 10px 16px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: none; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--blue); }
+  .tabs button:focus-visible, .search:focus-visible, th button:focus-visible, .dots:focus-visible, .pop button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 
-  .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: 16px; }
-  .chart { padding: 16px; background: var(--cds-background); box-shadow: var(--surface-shadow); min-width: 0; }
+  .notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; padding: 10px 16px; border: 1px solid var(--red); border-radius: 6px; font-size: 14px; background: color-mix(in srgb, var(--red) 10%, var(--card)); }
+  .notice button { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; }
 
-  .lists { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 16px; margin-top: 16px; }
-  .row { display: flex; justify-content: space-between; gap: 16px; padding: 12px 16px; border-top: 1px solid var(--cds-border-subtle-01); }
-  .row small { margin-left: 8px; color: var(--cds-text-helper); font-size: 12px; }
-  .empty { padding: 16px; color: var(--cds-text-secondary); }
+  .tools { margin: 24px 0 16px; }
+  .search { width: 100%; max-width: 360px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); font: inherit; font-size: 14px; }
+  .search::placeholder { color: var(--muted); }
 
-  .search { margin: 24px 0; max-width: 400px; }
-  .search :global(.bx--search-input) { background: var(--cds-layer-01); }
-  .block { background: var(--cds-background); box-shadow: var(--surface-shadow); overflow-x: auto; }
-  .block :global(.bx--data-table-container) { padding: 0; background: none; min-width: 760px; }
-  .block :global(.bx--data-table), .block :global(.bx--data-table thead), .block :global(.bx--data-table tbody) { background: none; }
-  .block :global(.bx--data-table thead tr th) { background: none; height: 48px; border-bottom: 1px solid var(--cds-border-subtle-01); }
-  .block :global(.bx--data-table thead .bx--table-sort) { background: none; height: 48px; font-weight: 600; }
-  .block :global(.bx--data-table tbody tr) { background: none; }
-  .block :global(.bx--data-table tbody tr td) {
-    background: none; padding: 16px; vertical-align: top; border-top: 1px solid var(--cds-border-subtle-01); border-bottom: 0;
-    color: var(--cds-text-secondary);
-  }
-  .block :global(.bx--data-table tbody tr:hover td) { background: var(--cds-layer-01); }
-  .users :global(.bx--data-table tbody tr td:last-child) { padding: 0; text-align: right; }
-  .block :global(.bx--overflow-menu) { width: 48px; height: 48px; }
-  .name { font-weight: 600; color: var(--cds-text-primary); overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; }
-  .sub { margin-top: 4px; font-size: 12px; color: var(--cds-text-helper); }
+  .card { border: 1px solid var(--border); border-radius: 8px; background: var(--card); overflow: hidden; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px; }
+  th { padding: 0; text-align: left; border-bottom: 1px solid var(--border); }
+  th button { width: 100%; padding: 14px 16px; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); text-align: left; cursor: pointer; }
+  th button:hover { color: var(--text); }
+  td { padding: 14px 16px; vertical-align: top; border-top: 1px solid var(--border); color: var(--muted); }
+  tbody tr:first-child td { border-top: 0; }
+  tbody tr:hover td { background: var(--hover); }
+  .name { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .sub { margin-top: 2px; font-size: 12px; color: var(--muted); }
+  .tag { padding: 1px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; color: var(--red); background: color-mix(in srgb, var(--red) 16%, transparent); }
+  .empty { padding: 24px 16px; color: var(--muted); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  .act { width: 56px; padding: 6px 8px; text-align: right; }
+  .menu { position: relative; display: inline-block; }
+  .dots { width: 36px; height: 36px; border: 0; border-radius: 6px; background: none; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; }
+  .dots:hover, .dots[aria-expanded='true'] { background: var(--hover); color: var(--text); }
+  .pop { position: absolute; z-index: 10; top: 100%; right: 0; min-width: 140px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); text-align: left; }
+  .pop button { display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: 4px; background: none; font: inherit; font-size: 14px; color: var(--text); text-align: left; cursor: pointer; }
+  .pop button:hover { background: var(--hover); }
+  .pop .danger { color: var(--red); }
+
+  .skeleton { display: flex; flex-direction: column; gap: 12px; padding: 24px; }
+  .skeleton i { display: block; height: 14px; border-radius: 3px; background: var(--border); animation: pulse 1.4s ease-in-out infinite; }
+  .skeleton i:nth-child(2) { width: 70%; }
+  .skeleton i:nth-child(3) { width: 45%; }
+  @keyframes pulse { 50% { opacity: 0.55; } }
+  @media (prefers-reduced-motion: reduce) { .skeleton i { animation: none; } }
   .modal-note { margin-top: 16px; color: var(--cds-text-secondary); }
 </style>
