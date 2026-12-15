@@ -19,6 +19,11 @@
   onMount(() => (goodbye = takeGoodbye()));
 </script>
 
+<svelte:head>
+  <link rel="canonical" href="https://typewrit.app/" />
+  <meta property="og:url" content="https://typewrit.app/" />
+</svelte:head>
+
 <div class="landing">
   <nav>
     <a class="brand" href="/"><span class="logo" aria-hidden="true"><LogoGlyph /></span>typewrit</a>
