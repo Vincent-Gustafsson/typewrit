@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { readdir, stat, statfs } from "node:fs/promises";
+import { readdir, rm, stat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { Hono } from "hono";
 import * as Y from "yjs";
 import { db, sql } from "./db/index.ts";
 import { events } from "./db/schema.ts";
 import type { User } from "./auth.ts";
-import { projectDir, projectsRoot } from "./files.ts";
+import { blobPath, projectDir, projectsRoot } from "./files.ts";
 
 // Days, weeks and months are calendar periods in this time zone
 export const TZ = process.env.METRICS_TIMEZONE ?? "Europe/Stockholm";
@@ -106,6 +106,7 @@ export function startJobs(more: (() => Promise<unknown>)[] = []) {
 async function jobs() {
   salts.clear();
   await sql`delete from metric_salts where ends_at <= now()`;
+  await removeOrphanBlobs();
   await sampleStorage();
   const days = await sql`
     select to_char(d, 'YYYY-MM-DD') as day
@@ -162,7 +163,7 @@ async function rollUp(day: string) {
     on conflict (day) do update set ${sql.unsafe(ACTIVITY.map((k) => `${k} = excluded.${k}`).join(", "))}`;
 }
 
-async function dirSize(dir: string): Promise<number> {
+export async function dirSize(dir: string): Promise<number> {
   let total = 0;
   for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
     const p = join(dir, e.name);
@@ -170,6 +171,19 @@ async function dirSize(dir: string): Promise<number> {
     else if (e.isFile()) total += (await stat(p)).size;
   }
   return total;
+}
+
+// The totals, measured now; kept for a minute so opening the admin site repeatedly doesn't walk the volume every time
+let measured: { at: number; databaseBytes: number; filesBytes: number; volumeBytes: number; volumeFreeBytes: number } | undefined;
+export async function measureStorage(fresh = false) {
+  if (!fresh && measured && Date.now() - measured.at < 60_000) return measured;
+  const [{ bytes }] = await sql`select pg_database_size(current_database())::float8 as bytes`;
+  const fs = await statfs(projectsRoot);
+  measured = {
+    at: Date.now(), databaseBytes: Number(bytes), filesBytes: await dirSize(projectsRoot),
+    volumeBytes: fs.bsize * fs.blocks, volumeFreeBytes: fs.bsize * fs.bavail,
+  };
+  return measured;
 }
 
 // Once a day: each project's size, and the totals against the volume
@@ -192,10 +206,36 @@ async function sampleStorage() {
       on conflict (day, project_id) do update set document_bytes = excluded.document_bytes, blob_bytes = excluded.blob_bytes,
         disk_bytes = excluded.disk_bytes, files = excluded.files`;
   }
-  const [{ bytes }] = await sql`select pg_database_size(current_database()) as bytes`;
-  const fs = await statfs(projectsRoot);
+  const m = await measureStorage(true);
   await sql`insert into daily_stats (day, database_bytes, files_bytes, volume_bytes, volume_free_bytes)
-    values (${day}, ${bytes}, ${await dirSize(projectsRoot)}, ${fs.bsize * fs.blocks}, ${fs.bsize * fs.bavail})
+    values (${day}, ${m.databaseBytes}, ${m.filesBytes}, ${m.volumeBytes}, ${m.volumeFreeBytes})
     on conflict (day) do update set database_bytes = excluded.database_bytes, files_bytes = excluded.files_bytes,
       volume_bytes = excluded.volume_bytes, volume_free_bytes = excluded.volume_free_bytes`;
+}
+
+// Uploads stay on disk after the file is deleted from the project. Blobs no file refers to any more go,
+// but only after a day: an upload exists before its file entry does, and the document is saved a moment after edits.
+const ORPHAN_AFTER = 24 * 60 * 60 * 1000;
+async function removeOrphanBlobs() {
+  let freed = 0;
+  let count = 0;
+  for (const { id } of await sql`select id from projects`) {
+    const [doc] = await sql`select state from documents where project_id = ${id}`;
+    if (!doc) continue;
+    const ydoc = new Y.Doc();
+    Y.applyUpdate(ydoc, doc.state);
+    const used = new Set<string>();
+    for (const entry of ydoc.getMap("files").values()) if (!(entry instanceof Y.Text)) used.add((entry as { blob?: string })?.blob ?? "");
+    ydoc.destroy();
+    const dir = join(projectDir(id), ".typewrit", "blobs");
+    for (const name of await readdir(dir).catch(() => [])) {
+      if (used.has(name) || !/^[0-9a-f]{64}$/.test(name)) continue;
+      const info = await stat(blobPath(id, name)).catch(() => null);
+      if (!info?.isFile() || Date.now() - info.mtimeMs < ORPHAN_AFTER) continue;
+      await rm(blobPath(id, name), { force: true });
+      freed += info.size;
+      count++;
+    }
+  }
+  if (count) console.log(`removed ${count} unused uploads, freed ${freed} bytes`);
 }
