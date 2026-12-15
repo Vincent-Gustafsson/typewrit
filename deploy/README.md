@@ -16,7 +16,8 @@ git push (main) ──► GitHub Actions: build the changed images ──► ghc
   - PersistentVolumeClaim `typewrit-projects` (20Gi, mounted at `/data/projects` = `PROJECTS_DIR`)
   - Deployment `typewrit-web` (nginx on 8080) and Service `typewrit-web` (port name `http` → 8080)
   - Only with `umami.enabled: true`: Deployment `typewrit-umami` (Umami, probes `/api/heartbeat`) and Service `typewrit-umami` (port name `http` → 3000). It reads `DATABASE_URL` and `APP_SECRET` from the Secret `typewrit-umami` (see below); the chart creates no Secret.
-- **Allowed kinds only:** Deployment, Service, PersistentVolumeClaim (and ConfigMap / SealedSecret if ever needed). The chart has no Ingress, Postgres Cluster, ServiceAccount or Secret. Don't add other kinds without checking with the cluster owner.
+  - Only with `openobserve.enabled: true`: Deployment `typewrit-openobserve` (`Recreate`, port `http` 5080, probes `/healthz`), Service `typewrit-openobserve` (`http` → 5080) and PVC `typewrit-openobserve` (4Gi at `/data`, kept on uninstall). It reads `ZO_ROOT_USER_EMAIL` and `ZO_ROOT_USER_PASSWORD` from the Secret `typewrit-openobserve`; the server reaches it through the Service (`OPENOBSERVE_URL`, never through the Ingress). Requests 100m / 512Mi, memory limit 1Gi. Together with the rest: memory requests 1312Mi of 2Gi, limits 3712Mi of 4Gi, storage 29Gi of 30Gi (4Gi are the new volume, so only 1Gi is left: ask before growing anything).
+- **Allowed kinds only:** Deployment, Service, PersistentVolumeClaim and SealedSecret (his Argo project allows it; ConfigMap if ever needed). The chart has no Ingress, Postgres Cluster, ServiceAccount or Secret. Don't add other kinds without checking with the cluster owner.
 - Resources (all containers set requests and a memory limit): server 250m CPU / 512Mi requests, 2Gi memory limit; web 10m / 32Mi, 128Mi limit; Umami 50m / 256Mi, 512Mi limit. Total requests 310m CPU and 800Mi memory, limits 2688Mi memory; 3 pods; 20Gi storage. This fits the namespace quota (CPU requests 2, memory requests 2Gi, memory limits 4Gi, storage 30Gi including the 5Gi database, 20 pods).
 - `.github/workflows/build.yaml`: CI. On push to `main` it builds only the images whose folder changed (the server image is ~9 GB because of TeX Live) and commits the new tags (`serverTag`, `webTag`) to `deploy/chart/typewrit/values.yaml`. Pull before pushing after a build.
 - `deploy/argocd/typewrit.yaml`: an Argo CD Application for a cluster you own completely. **Not used on the friend's cluster**: he manages his own Application (path `deploy/chart/typewrit`, release name `typewrit`), the database and the Ingress.
@@ -35,6 +36,10 @@ git push (main) ──► GitHub Actions: build the changed images ──► ghc
   - A database role `umami` and a database `umami` owned by it, in `typewrit-db`.
   - The Secret `typewrit-umami` with the keys `DATABASE_URL` (`postgresql://umami:<password>@typewrit-db-rw:5432/umami`; the password must be URL-safe) and `APP_SECRET` (a long random string). The repo never sees the values.
   - An Ingress for host `umami.typewrit.app`: `/` → Service `typewrit-umami` port `http`.
+- **OpenObserve** (logs and error reports, UI at `https://errors.typewrit.app`), before `openobserve.enabled` is set to `true`:
+  - Nothing for the Secret: `typewrit-openobserve` (`ZO_ROOT_USER_EMAIL`, `ZO_ROOT_USER_PASSWORD`) comes from the repo as a SealedSecret (`templates/openobserve-sealedsecret.yaml`).
+  - An Ingress for host `errors.typewrit.app`: `/` → Service `typewrit-openobserve` port `http`. Only people logging in to the UI use it; the server and the browsers' reports go through the cluster-internal Service and `/api/errors`.
+  - Logs older than `openobserve.retentionDays` (30) are deleted by OpenObserve itself.
 - Argo CD with a project that allows the kinds above.
 
 If the chart's names (Services, port names, PVC, the Secret it reads) ever change, tell the cluster owner: his Ingress and database depend on them.
@@ -53,6 +58,12 @@ The realm exists on his cluster and is set up by hand in the admin console; **do
 - Keycloak must see the public host and scheme (`KC_HOSTNAME=https://auth.typewrit.app`, or Traefik trusting the tunnel's `X-Forwarded-*` headers).
 
 The server's OIDC settings are chart values (`appUrl`, `oidc.issuer`, `oidc.jwksUrl`, `oidc.clientId`), and so is the admin API (`keycloak.url`, `realm`, `clientId`). `keycloak.url` must reach Keycloak's `/admin` paths, which the public `auth.typewrit.app` doesn't route: use Keycloak's internal Service address, reachable from the `typewrit` namespace. The server also uses it for login, refresh and logout; `DEV_LOGIN` is `false`.
+
+## Turning on OpenObserve (once the cluster owner's part exists)
+
+1. Set `openobserve.enabled: true` in `values.yaml` and push. The server restarts with `OPENOBSERVE_URL` and starts shipping its logs; browsers' error reports (`/api/errors`) go the same way.
+2. Log in at `https://errors.typewrit.app` with the Secret's login. Streams `server` and `browser` appear with the first records.
+3. Alerts to Discord: create a webhook in a Discord channel, then run `deploy/openobserve-alerts.sh` with `OPENOBSERVE_BASE=https://errors.typewrit.app`, `OPENOBSERVE_AUTH=<email>:<password>` and `DISCORD_WEBHOOK_URL`. Safe to run again after changing a threshold.
 
 ## Turning on Umami (once the cluster owner's part exists)
 
@@ -74,4 +85,4 @@ docker run --rm -v "$PWD/deploy/chart:/c" -w /c alpine/helm:3 template typewrit 
 
 The render must contain only Deployment, Service and PersistentVolumeClaim.
 
-The repo holds no secrets, not even sealed ones: the cluster owner creates the Secrets the chart reads (`typewrit-db-app` via CNPG, `typewrit-umami`, `typewrit-keycloak`). Never commit one in plain text.
+Plain-text secrets never go in the repo. Agreed with the cluster owner (2026-12-15): **SealedSecrets for namespace `typewrit` may live in this repo**, sealed with his controller's public certificate, **strict scope** (the name and namespace in the manifest must match: namespace `typewrit`), values never pasted in chat. Ours: `typewrit-openobserve` (`templates/openobserve-sealedsecret.yaml`; the plain-text login is in the gitignored `.env`). His: `typewrit-db-app` (CNPG), `typewrit-umami` and `typewrit-umami-db` (the database URL carries a password he generated), and `typewrit-keycloak`, which stays in his repo: we only produce its sealed YAML with `deploy/seal-keycloak.sh` and send it to him. To seal something new: `printf '<Secret manifest>' | kubeseal --cert <cert.pem> --scope strict --format yaml`, never with the values on a command line that is logged.

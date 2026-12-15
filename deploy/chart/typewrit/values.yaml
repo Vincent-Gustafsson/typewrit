@@ -39,6 +39,17 @@ web:
     requests: { cpu: 10m, memory: 32Mi }
     limits: { memory: 128Mi }
 
+# Logs and error reports (UI at errors.typewrit.app, behind the cluster owner's Ingress); off until its Secret exists
+openobserve:
+  enabled: false
+  image: openobserve/openobserve:v1.2.0
+  size: 4Gi
+  storageClass: ""
+  retentionDays: 30
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 1Gi }
+
 # websiteId: from Umami's Settings > Websites; nothing is tracked while it's empty
 umami:
   enabled: true

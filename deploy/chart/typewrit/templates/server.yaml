@@ -46,6 +46,17 @@ spec:
             - { name: UMAMI_URL, value: {{ .Values.umami.url | quote }} }
             - { name: UMAMI_WEBSITE_ID, value: {{ .Values.umami.websiteId | quote }} }
             {{- end }}
+            - { name: WEB_URL, value: "http://{{ .Release.Name }}-web:8080" }
+            {{- if .Values.openobserve.enabled }}
+            - name: OPENOBSERVE_USER
+              valueFrom:
+                secretKeyRef: { name: {{ .Release.Name }}-openobserve, key: ZO_ROOT_USER_EMAIL }
+            - name: OPENOBSERVE_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Release.Name }}-openobserve, key: ZO_ROOT_USER_PASSWORD }
+            - { name: OPENOBSERVE_URL, value: "http://{{ .Release.Name }}-openobserve:5080/api/default" }
+            - { name: OPENOBSERVE_AUTH, value: "$(OPENOBSERVE_USER):$(OPENOBSERVE_PASSWORD)" }
+            {{- end }}
           volumeMounts:
             - { name: projects, mountPath: /data/projects }
           livenessProbe:
