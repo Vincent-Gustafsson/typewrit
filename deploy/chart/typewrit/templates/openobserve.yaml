@@ -1,0 +1,77 @@
+{{- if .Values.openobserve.enabled }}
+# Logs and error reports (OpenObserve, one container, data on one volume).
+# Reads ZO_ROOT_USER_EMAIL and ZO_ROOT_USER_PASSWORD from the existing Secret <release>-openobserve
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-openobserve
+  labels: { app.kubernetes.io/name: openobserve, app.kubernetes.io/instance: {{ .Release.Name }} }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app.kubernetes.io/name: openobserve, app.kubernetes.io/instance: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: openobserve, app.kubernetes.io/instance: {{ .Release.Name }} }
+    spec:
+      containers:
+        - name: openobserve
+          image: {{ .Values.openobserve.image | quote }}
+          ports:
+            - { name: http, containerPort: 5080 }
+          env:
+            - name: ZO_ROOT_USER_EMAIL
+              valueFrom:
+                secretKeyRef: { name: {{ .Release.Name }}-openobserve, key: ZO_ROOT_USER_EMAIL }
+            - name: ZO_ROOT_USER_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Release.Name }}-openobserve, key: ZO_ROOT_USER_PASSWORD }
+            - { name: ZO_DATA_DIR, value: /data }
+            - { name: ZO_TELEMETRY, value: "false" }
+            - { name: ZO_MMDB_DISABLE_DOWNLOAD, value: "true" }
+            - { name: ZO_MODEL_PRICING_ENABLED, value: "false" }
+            - { name: ZO_COMPACT_DATA_RETENTION_DAYS, value: {{ .Values.openobserve.retentionDays | quote }} }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 3
+            failureThreshold: 60
+          resources: {{ toYaml .Values.openobserve.resources | nindent 12 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-openobserve
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-openobserve
+spec:
+  selector: { app.kubernetes.io/name: openobserve, app.kubernetes.io/instance: {{ .Release.Name }} }
+  ports:
+    - { name: http, port: 5080, targetPort: http }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-openobserve
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if .Values.openobserve.storageClass }}
+  storageClassName: {{ .Values.openobserve.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.openobserve.size }}
+{{- end }}

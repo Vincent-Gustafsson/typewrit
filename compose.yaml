@@ -51,6 +51,8 @@ services:
       APP_URL: http://localhost:8173
       PROJECTS_DIR: /data/projects
       DEV_LOGIN: "true"
+      OPENOBSERVE_URL: http://openobserve:5080/api/default
+      OPENOBSERVE_AUTH: "admin@typewrit.test:Dev-only-pass1!"
       UMAMI_URL: http://localhost:3100
       UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
       KEYCLOAK_URL: http://keycloak:8080
@@ -85,6 +87,21 @@ services:
     depends_on:
       db: { condition: service_healthy }
 
+  openobserve:
+    image: openobserve/openobserve:v1.2.0
+    environment:
+      ZO_ROOT_USER_EMAIL: admin@typewrit.test
+      ZO_ROOT_USER_PASSWORD: "Dev-only-pass1!"
+      ZO_DATA_DIR: /data
+      ZO_TELEMETRY: "false"
+      ZO_MMDB_DISABLE_DOWNLOAD: "true"
+      ZO_MODEL_PRICING_ENABLED: "false"
+      ZO_COMPACT_DATA_RETENTION_DAYS: "30"
+    ports: ["127.0.0.1:5080:5080"]
+    volumes:
+      - openobserve:/data
+
 volumes:
   postgres:
   projects:
+  openobserve:
