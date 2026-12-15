@@ -4,7 +4,7 @@
   import * as monaco from 'monaco-editor';
   import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
   import { MonacoBinding } from 'y-monaco';
-  import type * as Y from 'yjs';
+  import * as Y from 'yjs';
   import type { Awareness } from 'y-protocols/awareness';
   import { registerLatex } from '../lib/latex-language';
   import { registerTypst } from '../lib/typst-language';
@@ -33,6 +33,36 @@
 
   let el: HTMLDivElement;
   let editor = $state.raw<monaco.editor.IStandaloneCodeEditor>();
+
+  // Where someone else's cursor is (y-monaco keeps it in their awareness as a Yjs relative position)
+  type Remote = { user?: { color: string }; file?: string; selection?: { head?: Y.RelativePosition } };
+  function cursorOf(s: Remote) {
+    const model = editor?.getModel();
+    if (!model || !text.doc || !s.selection?.head) return;
+    const abs = Y.createAbsolutePositionFromRelativePosition(s.selection.head, text.doc);
+    return abs && abs.type === text ? model.getPositionAt(abs.index) : undefined;
+  }
+
+  // Their cursor lines in the scrollbar (the overview ruler), in their colour
+  let marks: monaco.editor.IEditorDecorationsCollection | undefined;
+  function showMarks() {
+    if (!editor || !awareness) return;
+    const out: monaco.editor.IModelDeltaDecoration[] = [];
+    for (const [client, s] of awareness.getStates() as Map<number, Remote>) {
+      if (client === awareness.clientID || s.file !== path || !s.user) continue;
+      const at = cursorOf(s);
+      if (at) out.push({ range: new monaco.Range(at.lineNumber, 1, at.lineNumber, 1), options: { overviewRuler: { color: s.user.color, position: monaco.editor.OverviewRulerLane.Full } } });
+    }
+    (marks ??= editor.createDecorationsCollection()).set(out);
+  }
+
+  /** Scrolls to someone's cursor (the view only: ours stays); false if they have none in this file */
+  export function reveal(client: number) {
+    const at = editor && cursorOf((awareness?.getStates() as Map<number, Remote> | undefined)?.get(client) ?? {});
+    if (!at) return false;
+    editor!.revealPositionInCenter(at);
+    return true;
+  }
 
   export function focus() {
     editor?.focus();
@@ -252,6 +282,18 @@
   });
 
   $effect(() => { editor?.updateOptions(settingsOptions($editorSettings)); });
+
+  // Their lines follow them as they move or as anyone types, and go when they switch file or leave
+  $effect(() => {
+    void [editor, text, path];
+    showMarks();
+    awareness?.on('change', showMarks);
+    text.doc?.on('update', showMarks);
+    return () => {
+      awareness?.off('change', showMarks);
+      text.doc?.off('update', showMarks);
+    };
+  });
   $effect(() => { editor?.updateOptions({ readOnly, readOnlyMessage: { value: 'You can view this project, not edit it.' } }); });
 
   // Carbon swaps its CSS variables when the theme attribute changes; read them after that

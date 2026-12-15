@@ -393,6 +393,16 @@
 
   let editor: Editor;
 
+  // Clicking someone's avatar: their file (if it isn't the open one) and the view on their cursor
+  async function goToPerson(p: { client: number; file?: string }) {
+    if (!p.file || !files?.has(p.file)) return;
+    if (p.file !== current) {
+      openFile(p.file);
+      await tick();
+    }
+    editor?.reveal(p.client);
+  }
+
   // Once files and the editor are there; not for viewers, who have no toolbar or tree menu
   let tipsOpen = false;
   let tipsStarted = false;
@@ -528,8 +538,10 @@
     {#if people.length}
       <UserAvatarGroup size="sm" max={4}>
         {#each people as p (p.id)}
-          <UserAvatar name={p.name} initials={initialsOf(p.name)} backgroundColor={colorOf(p.id)} status="online"
-            tooltipText={p.file ? `${p.name} · ${p.file}` : p.name} />
+          <button type="button" class="person" disabled={!p.file} on:click={() => goToPerson(p)}>
+            <UserAvatar name={p.name} initials={initialsOf(p.name)} backgroundColor={colorOf(p.id)} status="online"
+              tooltipText={p.file ? `${p.name} · ${p.file}` : p.name} />
+          </button>
         {/each}
       </UserAvatarGroup>
     {/if}
@@ -701,6 +713,8 @@
 <style>
   .header-tools { display: flex; align-items: center; gap: 8px; }
   .header-tools :global(.bx--user-avatar-group) { padding: 0 4px; }
+  .person { padding: 0; border: 0; background: none; cursor: pointer; display: inline-flex; }
+  .person:disabled { cursor: default; }
   /* The name tag on another person's cursor (its colour is set per person, see cursorCss) */
   :global(.yRemoteSelectionHead::after) {
     position: absolute; top: -16px; left: -2px; padding: 0 4px; border-radius: 2px 2px 2px 0;
