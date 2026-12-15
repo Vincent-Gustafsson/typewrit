@@ -6,6 +6,7 @@
   import '@fontsource/ibm-plex-mono/400.css';
   import '../app.css';
   import { onMount, type Snippet } from 'svelte';
+  import { installErrorReporter } from '../lib/report';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { Theme, Header, HeaderUtilities, HeaderGlobalAction, InlineLoading, InlineNotification } from 'carbon-components-svelte';
@@ -38,6 +39,7 @@
   const adminPage = $derived(routeId === '/admin' && !!signedUp?.admin);
 
   onMount(async () => {
+    installErrorReporter();
     theme.set(document.documentElement.getAttribute('theme') === 'g100' ? 'g100' : 'g10');
     themeReady = true;
     setTimeout(() => (slow = true), 1200);

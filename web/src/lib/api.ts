@@ -1,6 +1,8 @@
+import { reportError } from './report';
 async function request(path: string, init: RequestInit = {}) {
   const res = await fetch(`/api${path}`, init);
   if (!res.ok) {
+    if (res.status >= 500) reportError(new Error(`${init.method ?? 'GET'} /api${path}: ${res.status}`), 'api');
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
     throw Object.assign(new Error(body?.error ?? `${init.method ?? 'GET'} /api${path}: ${res.status}`), { status: res.status });
   }

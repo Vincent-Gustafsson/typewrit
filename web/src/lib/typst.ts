@@ -1,4 +1,5 @@
 // The page's side of the Typst worker: one compile at a time, and only the latest request waits
+import { reportError } from "./report";
 
 export type TypstDiagnostic = {
   file?: string; // a project file, or undefined inside a package
@@ -23,6 +24,7 @@ export class Typst {
   private waiting = new Map<number, (r: TypstResult) => void>();
 
   constructor(private projectId: string) {
+    this.worker.onerror = (ev) => reportError(new Error(ev.message || 'Typst worker error'), 'typst worker');
     this.worker.onmessage = ({ data }: MessageEvent<TypstResult>) => {
       this.waiting.get(data.seq)?.(data);
       this.waiting.delete(data.seq);

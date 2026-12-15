@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, flushSync } from "svelte";
   import * as pdfjs from "pdfjs-dist";
+  import { reportError } from "../lib/report";
   import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -58,7 +59,7 @@
         out.push(canvas);
       }
     } catch (e) {
-      if (current()) console.error("PDF render failed", e); // else: superseded, the doc may be gone
+      if (current()) reportError(e, "pdf render"); // else: superseded, the doc may be gone
       return null;
     }
     return out;
@@ -89,7 +90,7 @@
     try {
       d = await pdfjs.getDocument({ data: bytes.slice() }).promise; // slice: PDF.js may take the buffer
     } catch (e) {
-      console.error("PDF load failed", e);
+      reportError(e, "pdf load");
       return;
     }
     const next: { w: number; h: number }[] = [];

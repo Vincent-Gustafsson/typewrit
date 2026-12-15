@@ -10,6 +10,7 @@
   import { isExternal, resolvePath } from '../lib/markdown';
   import DocumentDownload from 'carbon-icons-svelte/lib/DocumentDownload.svelte';
   import ShareDialog from './ShareDialog.svelte';
+  import { reportError } from '../lib/report';
   import { colorOf, hexOf, initialsOf, type Presence } from '../lib/people';
   import { downloadZip } from '../lib/download';
   import { ContextMenu, ContextMenuOption, ContextMenuDivider, ContextMenuRadioGroup } from 'carbon-components-svelte';
@@ -81,11 +82,35 @@
   provider.setAwarenessField('user', { id: user.id, name: user.name, color: hexOf(user.id) });
   $: provider.setAwarenessField('file', current);
   let others: (Presence & { client: number })[] = []; // other browsers in the project, not this one
-  provider.awareness?.on('change', () => {
-    others = [...provider.awareness!.getStates()]
-      .filter(([client, s]) => client !== provider.document.clientID && s.user)
-      .map(([client, s]) => ({ client, ...s.user, file: s.file }));
+  // A browser tab in the background updates its awareness only about once a minute, so everyone else's awareness drops it after
+  // 30 s and it flaps in and out. Someone dropped that way (origin 'timeout', not a real leave) stays listed for a few minutes.
+  type Seen = Presence & { client: number };
+  const known = new Map<number, Seen>();
+  const lingering = new Map<number, { who: Seen; until: number }>();
+  const LINGER = 5 * 60_000;
+  let lingerTimer: ReturnType<typeof setTimeout> | undefined;
+  function refreshOthers() {
+    const now = Date.now();
+    for (const [c, l] of lingering) if (l.until <= now) lingering.delete(c);
+    others = [...known.values(), ...[...lingering.values()].map((l) => l.who)];
+    clearTimeout(lingerTimer);
+    if (lingering.size) lingerTimer = setTimeout(refreshOthers, Math.min(...[...lingering.values()].map((l) => l.until)) - now + 50);
+  }
+  provider.awareness?.on('change', ({ removed }: { removed: number[] }, origin: unknown) => {
+    for (const c of removed) {
+      const who = known.get(c);
+      if (who && origin === 'timeout') lingering.set(c, { who, until: Date.now() + LINGER });
+    }
+    known.clear();
+    for (const [client, s] of provider.awareness!.getStates())
+      if (client !== provider.document.clientID && s.user) {
+        known.set(client, { client, ...s.user, file: s.file });
+        lingering.delete(client);
+      }
+    for (const c of removed) if (origin !== 'timeout') lingering.delete(c);
+    refreshOthers();
   });
+  onDestroy(() => clearTimeout(lingerTimer));
   $: online = new Set([user.id, ...others.map((o) => o.id)]);
   // One avatar per person, even with two tabs open
   // Colours follow our theme, whatever theme the other person's browser has
@@ -229,6 +254,7 @@
     shown++;
     took = r.ms / 1000;
     if (r.failure) {
+      reportError(new Error(r.failure), 'typst start');
       errors = [{ msg: 'Typst could not start', file: '' }];
       log = r.failure;
     } else {

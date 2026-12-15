@@ -9,6 +9,8 @@ export default defineConfig({
       adapter: adapter({ fallback: '200.html' }),
     }),
   ],
+  // Source maps ship in the image (the server reads them to make browser error stacks readable); hidden = no link to them in the scripts
+  build: { sourcemap: 'hidden' },
   resolve: {
     alias: {
       // y-monaco's import path is outside monaco-editor 0.58's "exports"; same module as 'monaco-editor'
