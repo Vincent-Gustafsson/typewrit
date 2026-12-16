@@ -1,12 +1,12 @@
 // Project thumbnails: one PNG per project, shared by everyone in it. LaTeX: the server turns page 1 of the
 // PDF it just built into a small image with Ghostscript. Made at most every 30 s per project, one at a time.
-import { execFile } from "node:child_process";
-import { mkdir, rename, stat, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { copyFile, mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "./db/index.ts";
 import { projects } from "./db/schema.ts";
-import { pdfPath, thumbPath } from "./files.ts";
+import { pdfPath, projectsRoot, thumbPath } from "./files.ts";
+import { runSandboxed } from "./sandbox.ts";
 import { errorFields, log } from "./telemetry.ts";
 
 const MIN_GAP = 30_000;
@@ -27,10 +27,23 @@ export function requestThumbnail(id: string) {
   }, wait));
 }
 
-function render(pdf: string, out: string) {
-  const args = ["-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=png16m", "-dFirstPage=1", "-dLastPage=1",
-    "-dTextAlphaBits=4", "-dGraphicsAlphaBits=4", `-r${DPI}`, `-sOutputFile=${out}`, pdf];
-  return new Promise<void>((resolve, reject) => execFile("gs", args, { timeout: TIMEOUT }, (e) => (e ? reject(e) : resolve())));
+// The PDF came out of someone's compile: Ghostscript reads it in the sandbox, in a folder of its own with only a copy of it
+const workRoot = join(projectsRoot, ".thumbs");
+await rm(workRoot, { recursive: true, force: true }).catch(() => {});
+
+async function render(pdf: string, out: string) {
+  await mkdir(workRoot, { recursive: true });
+  const work = await mkdtemp(join(workRoot, "t-"));
+  try {
+    await copyFile(pdf, join(work, "in.pdf"));
+    const args = ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=png16m", "-dFirstPage=1", "-dLastPage=1",
+      "-dTextAlphaBits=4", "-dGraphicsAlphaBits=4", `-r${DPI}`, "-sOutputFile=out.png", "in.pdf"];
+    const code = await runSandboxed(work, args, { timeout: TIMEOUT, memory: 512 * 2 ** 20, fileSize: 20 * 2 ** 20 });
+    if (code !== 0) throw new Error(`gs exit ${code}`);
+    await copyFile(join(work, "out.png"), out);
+  } finally {
+    await rm(work, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 async function makeThumbnail(id: string) {

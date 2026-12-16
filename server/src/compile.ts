@@ -1,23 +1,19 @@
 // LaTeX compiles: the server writes its own copy of the files (from the Yjs document) to
 // PROJECTS_DIR/<id>/ and runs latexmk there. Debounced after edits, never two at once per project.
-import { spawn } from "node:child_process";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, parse } from "node:path";
-import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import * as Y from "yjs";
 import { db } from "./db/index.ts";
 import { compiles, projects } from "./db/schema.ts";
 import { blobPath, cachePath, manifestPath, pdfPath, projectDir, safePath } from "./files.ts";
+import { DISK, run, runSandboxed, trimFolder, UNAVAILABLE } from "./sandbox.ts";
 import { requestThumbnail } from "./thumbs.ts";
 import { errorFields, log } from "./telemetry.ts";
 
 const TIMEOUT = 20_000;
 const MAX_RUNNING = 2;
-const MEMORY = 1536 * 2 ** 20;
-const FILE_SIZE = 256 * 2 ** 20;
 const engines: Record<string, string> = { pdflatex: "-pdf", xelatex: "-pdfxe", lualatex: "-pdflua" };
-const sandbox = fileURLToPath(new URL("./sandbox.py", import.meta.url));
 
 type Result = { ok: boolean; log: string; timedOut: boolean; pages: number | null };
 
@@ -25,7 +21,7 @@ type Result = { ok: boolean; log: string; timedOut: boolean; pages: number | nul
 // (compiles may only write its lock file)
 const biberDir = cachePath("biber");
 const biberReady = mkdir(biberDir, { recursive: true })
-  .then(() => run("biber", ["--version"], biberDir, { env: { PATH: process.env.PATH, HOME: biberDir, PAR_GLOBAL_TEMP: biberDir } }))
+  .then(() => run("biber", ["--version"], biberDir, { timeout: TIMEOUT, env: { PATH: process.env.PATH, HOME: biberDir, PAR_GLOBAL_TEMP: biberDir } }))
   .catch(() => {});
 
 let running = 0;
@@ -39,14 +35,16 @@ export async function latexmk(dir: string, mainFile: string, engine: string, gue
   running++;
   try {
     // -g: always run; otherwise latexmk can decide nothing changed (e.g. after a file was deleted) and repeat the old error
-    const args = [dir, biberDir, join(biberDir, "inc.lock"), String(MEMORY), String(FILE_SIZE), "latexmk", "-norc", engines[engine], "-g",
-      "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", "-no-shell-escape", mainFile];
+    const command = ["latexmk", "-norc", engines[engine], "-g", "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", "-no-shell-escape", mainFile];
     const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, TEXMFVAR: join(dir, ".texmf-var"), PAR_GLOBAL_TEMP: biberDir, openin_any: "p", openout_any: "p" };
-    const code = await run("python3", [sandbox, ...args], dir, { timeout: guest ? 10_000 : TIMEOUT, env });
-    if (code === 125) {
+    const code = await runSandboxed(dir, command, { timeout: guest ? 10_000 : TIMEOUT, env, readonly: [biberDir], writable: [join(biberDir, "inc.lock")] });
+    // Whatever a compile leaves behind stays in the folder: empty it when it has grown too big
+    if (await trimFolder(dir, ".typewrit")) await rm(join(dir, ".typewrit", "files.json"), { force: true });
+    if (code === UNAVAILABLE) {
       log.error("latex sandbox unavailable");
       return { ok: false, log: "Compiling is unavailable right now.", timedOut: false, pages: null };
     }
+    if (code === DISK) return { ok: false, log: "The compile was stopped because it wrote too much.", timedOut: false, pages: null };
     const out = await readFile(join(dir, `${parse(mainFile).name}.log`), "utf8").catch(() => (code === null ? "Timed out" : "Compile failed"));
     const pages = out.match(/Output written on .*?\((\d+) pages?/)?.[1];
     return { ok: code === 0, log: out, timedOut: code === null, pages: pages ? Number(pages) : null };
@@ -56,18 +54,17 @@ export async function latexmk(dir: string, mainFile: string, engine: string, gue
   }
 }
 
-// Exit code, or null if it was killed. Its own process group, so the timeout also kills pdflatex, biber…
-function run(cmd: string, args: string[], cwd: string, opts: { timeout?: number; env?: NodeJS.ProcessEnv } = {}): Promise<number | null> {
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd, detached: true, stdio: "ignore", env: opts.env });
-    let killed = false;
-    const timer = setTimeout(() => { killed = true; process.kill(-child.pid!, "SIGKILL"); }, opts.timeout ?? TIMEOUT);
-    child.on("error", () => resolve(-1));
-    child.on("exit", (code) => {
-      clearTimeout(timer);
-      resolve(killed ? null : code);
-    });
-  });
+/** A compile can write anything into its output; only a real PDF goes on to the preview and the thumbnail */
+async function isPdf(file: string) {
+  const fd = await open(file, "r").catch(() => null);
+  if (!fd) return false;
+  try {
+    const head = Buffer.alloc(5);
+    await fd.read(head, 0, 5, 0);
+    return head.toString("latin1") === "%PDF-";
+  } finally {
+    await fd.close();
+  }
 }
 
 type FileEntry = Y.Text | { blob: string; size: number };
@@ -109,9 +106,11 @@ export async function compileNow(id: string, doc: Y.Doc, notify: Notify, reason:
       : { ok: false, log: `The main file ${project.mainFile} is missing.`, timedOut: false, pages: null };
     const durationMs = Date.now() - startedAt.getTime();
 
+    const built = join(dir, `${parse(project.mainFile).name}.pdf`);
+    if (result.ok && !(await isPdf(built))) Object.assign(result, { ok: false, log: "The compile did not produce a PDF." });
     if (result.ok) {
       await mkdir(dirname(pdfPath(id)), { recursive: true });
-      await copyFile(join(dir, `${parse(project.mainFile).name}.pdf`), pdfPath(id));
+      await copyFile(built, pdfPath(id));
       requestThumbnail(id);
     }
     s.last = { version: (s.last?.version ?? 0) + 1, ok: result.ok, ...(result.ok ? {} : { log: result.log }) };
