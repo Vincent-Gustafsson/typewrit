@@ -17,6 +17,7 @@
   import { api, json, type Me, type Project } from '../lib/api';
   import { crumb, me, opening, theme, toggleTheme, welcome } from '../lib/session';
   import { trackEvent, trackPage } from '../lib/umami';
+  import { dismissNotice, noticeDismissed, outdatedBrowser } from '../lib/browser-check';
   import Landing from '../landing/Landing.svelte';
   import SignupDialog from '../landing/SignupDialog.svelte';
   import Account from '../Account.svelte';
@@ -39,8 +40,14 @@
   const signedUp = $derived($me?.signedUp ? $me : undefined);
   const adminPage = $derived(routeId === '/admin' && !!signedUp?.admin);
 
+  let outdated = $state(false);
+
   onMount(async () => {
     installErrorReporter();
+    if (outdatedBrowser() && !noticeDismissed()) {
+      outdated = true;
+      trackEvent('outdated-browser'); // anonymous: how many visitors are behind, to decide how far back to support
+    }
     theme.set(document.documentElement.getAttribute('theme') === 'g100' ? 'g100' : 'g10');
     themeReady = true;
     setTimeout(() => (slow = true), 1200);
@@ -133,6 +140,10 @@
     </HeaderUtilities>
   </Header>
 
+  {#if outdated}
+    <div class="outdated"><InlineNotification kind="warning" lowContrast title="Your browser is out of date." subtitle="Some parts of typewrit may not work. Updating your browser fixes it." on:close={() => { dismissNotice(); outdated = false; }} /></div>
+  {/if}
+
   <main>
     {#if isDoc || isTry}
       {@render children()}
@@ -164,7 +175,7 @@
   {@render children()}
 {:else if $me && !$me.signedUp}
   <div class="landing-wrap"><Landing theme={$theme} onToggleTheme={toggleTheme} /></div>
-  <SignupDialog suggestedName={$me.suggestedName} tosVersion={$me.tosVersion}
+  <SignupDialog suggestedName={$me.suggestedName} returning={$me.returning} tosVersion={$me.tosVersion}
     onDone={(m) => { welcome.set(true); me.set(m); setMemberHint(true); }} />
 {:else if status === 'loading' && routeId === '/p/[id]'}
   <Loading text="Loading project…" handoff />
@@ -178,6 +189,7 @@
   main {
     padding-top: 48px;
   }
+  .outdated { position: fixed; top: 56px; left: 50%; transform: translateX(-50%); z-index: 8000; width: max-content; max-width: calc(100vw - 16px); }
   #header-tools { display: flex; align-items: center; }
   .divider { flex: none; width: 1px; height: 20px; background: var(--divider); }
   .crumb { display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 16px; font-size: 14px; color: var(--cds-text-secondary); }
