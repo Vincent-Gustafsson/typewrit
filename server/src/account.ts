@@ -6,6 +6,7 @@ import { closeConnections } from "./collab.ts";
 import { projectDir } from "./files.ts";
 import { deleteKeycloakUser, keycloakAdmin, providerUsers } from "./keycloak.ts";
 import { projectEntries } from "./sharing.ts";
+import { MAX_PROJECTS, projectsOwned, QUOTA, storageUsed } from "./storage.ts";
 import { zip } from "./zip.ts";
 import { errorFields, log } from "./telemetry.ts";
 
@@ -83,6 +84,12 @@ meApi.get("/export", async (c) => {
     for (const [path, data] of await projectEntries(p.id)) entries.push([`projects/${folder}/${path}`, data]);
   }
   return c.body(new Uint8Array(zip(entries)), 200, { "Content-Type": "application/zip", "Cache-Control": "no-store" });
+});
+
+// What the account menu shows: used against the limits (see storage.ts)
+meApi.get("/storage", async (c) => {
+  const id = c.get("user").id;
+  return c.json({ used: await storageUsed(id), quota: QUOTA, projects: await projectsOwned(id), maxProjects: MAX_PROJECTS });
 });
 
 meApi.post("/tips", async (c) => {
