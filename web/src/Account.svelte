@@ -19,6 +19,18 @@
     downloading = false;
   }
 
+  // Usage against the storage limits: read when the page loads and again on a click (at most every 15 s)
+  let usage: { used: number; quota: number; projects: number; maxProjects: number } | undefined;
+  let usageAt = 0;
+  function refreshUsage() {
+    if (Date.now() - usageAt < 15_000) return;
+    usageAt = Date.now();
+    api<typeof usage>('/me/storage').then((u) => (usage = u)).catch(() => {});
+  }
+  refreshUsage();
+  const size = (bytes: number) => (bytes < 1024 ** 2 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${Math.round(bytes / 1024 ** 2)} MB`);
+  $: percent = usage ? Math.min(100, Math.round((usage.used / usage.quota) * 100)) : 0;
+
   let deleting = false;
   let typed = '';
   let busy = false;
@@ -45,12 +57,22 @@
   }
 </script>
 
+<svelte:window on:click={refreshUsage} />
+
 <ProfileMenu iconDescription="Account">
   <UserAvatar slot="avatar" size="sm" name={user.name} initials={initialsOf(user.name)} backgroundColor={colorOf(user.id)} />
   <ProfileMenuHeader name={user.name} class="account-header">
     <UserAvatar slot="avatar" size="lg" name={user.name} initials={initialsOf(user.name)} backgroundColor={colorOf(user.id)} />
   </ProfileMenuHeader>
   <ProfileMenuDivider />
+  {#if usage}
+    <div class="usage" class:full={percent >= 90}>
+      <div class="usage-line"><span>Storage</span><span>{size(usage.used)} of {size(usage.quota)}</span></div>
+      <div class="usage-bar" role="progressbar" aria-label="Storage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent}><div style="width: {percent}%"></div></div>
+      <div class="usage-line small"><span>Projects you own</span><span>{usage.projects} of {usage.maxProjects}</span></div>
+    </div>
+    <ProfileMenuDivider />
+  {/if}
   <ProfileMenuList>
     <ProfileMenuItem icon={Download} on:click={download}>{downloading ? 'Preparing your data…' : 'Download my data'}</ProfileMenuItem>
     <ProfileMenuItem icon={TrashCan} on:click={openDelete}>Delete my account</ProfileMenuItem>
@@ -96,5 +118,11 @@
   .hint { color: var(--cds-text-secondary); }
   .link { background: none; border: 0; padding: 0; font: inherit; color: var(--cds-link-primary); cursor: pointer; }
   .link:hover { text-decoration: underline; }
+  .usage { padding: 8px 16px; font-size: 0.875rem; color: var(--cds-text-primary); }
+  .usage-line { display: flex; justify-content: space-between; gap: 16px; }
+  .usage-line.small { font-size: 0.75rem; color: var(--cds-text-secondary); }
+  .usage-bar { height: 4px; margin: 6px 0 8px; background: var(--cds-layer-accent-01, #e0e0e0); }
+  .usage-bar div { height: 100%; background: var(--cds-interactive, #0f62fe); }
+  .usage.full .usage-bar div { background: var(--cds-support-error, #da1e28); }
   .toast { position: fixed; top: 56px; right: 8px; z-index: 9000; }
 </style>

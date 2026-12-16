@@ -41,9 +41,15 @@ async function saltFor(key: string, end: string) {
 }
 
 const counted = new Map<string, string>(); // user id -> the day they were last counted
+const touched = new Map<string, number>(); // user id -> when users.last_active_at was last written (at most every 5 minutes)
 
 /** A signed-up user did something: count them once a day as active in their country (CF-IPCountry) */
 export function seen(user: User, countryHeader?: string) {
+  const now = Date.now();
+  if (now - (touched.get(user.id) ?? 0) > 5 * 60_000) {
+    touched.set(user.id, now);
+    sql`update users set last_active_at = now() where id = ${user.id}`.catch((e) => log.error("metrics", errorFields(e)));
+  }
   const day = today();
   if (counted.get(user.id) === day) return;
   counted.set(user.id, day);
@@ -60,7 +66,6 @@ async function record(userId: string, country: string) {
     const hash = createHash("sha256").update(salt).update(userId).digest();
     await sql`insert into country_seen (period, start, country, hash) values (${p.period}, ${start}, ${country}, ${hash}) on conflict do nothing`;
   }
-  await sql`update users set last_active_at = now() where id = ${userId}`;
 }
 
 export async function countSignup(countryHeader?: string) {
