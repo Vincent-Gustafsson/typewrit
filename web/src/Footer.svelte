@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LogoGithub from 'carbon-icons-svelte/lib/LogoGithub.svelte';
   import LogoGlyph from './lib/LogoGlyph.svelte';
   import { legal } from './lib/legal';
 
@@ -17,15 +18,17 @@
         </ul>
       </div>
       <div>
-        <h3>Contact</h3>
+        <h3>Support</h3>
         <ul>
+          <li><a href="/faq">FAQ</a></li>
           <li><a href="mailto:{legal.contactEmail}">{legal.contactEmail}</a></li>
         </ul>
       </div>
-      <div class="about">
-        <h3>About</h3>
-        <p>typewrit is a free online editor for <strong>LaTeX, Typst and Markdown</strong>, with a live preview and writing together.</p>
-        <p class="faq"><a href="/faq">FAQ</a></p>
+      <div>
+        <h3>Community</h3>
+        <ul>
+          <li><a href="https://github.com/Vincent-Gustafsson/typewrit" target="_blank" rel="noopener" class="gh"><LogoGithub size={16} aria-hidden="true" />GitHub</a></li>
+        </ul>
       </div>
     </nav>
     <div class="mark-col">
@@ -42,10 +45,8 @@
   h3 { margin-bottom: 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--cds-text-primary); }
   ul { list-style: none; display: grid; gap: 4px; }
   a { color: inherit; text-decoration: none; }
+  .gh { display: inline-flex; align-items: center; gap: 6px; }
   a:hover { color: var(--cds-text-primary); text-decoration: underline; }
-  .about { max-width: 260px; }
-  .faq { margin-top: 8px; }
-  .about strong { font-weight: 600; color: var(--cds-text-primary); }
   .mark-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 12px; flex: none; font-size: 12px; }
   .mark { width: 56px; height: 56px; }
   @media (max-width: 900px) {
