@@ -25,6 +25,7 @@
       <div class="about">
         <h3>About</h3>
         <p>typewrit is a free online editor for <strong>LaTeX, Typst and Markdown</strong>, with a live preview and writing together.</p>
+        <p class="faq"><a href="/faq">FAQ</a></p>
       </div>
     </nav>
     <div class="mark-col">
@@ -43,6 +44,7 @@
   a { color: inherit; text-decoration: none; }
   a:hover { color: var(--cds-text-primary); text-decoration: underline; }
   .about { max-width: 260px; }
+  .faq { margin-top: 8px; }
   .about strong { font-weight: 600; color: var(--cds-text-primary); }
   .mark-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 12px; flex: none; font-size: 12px; }
   .mark { width: 56px; height: 56px; }

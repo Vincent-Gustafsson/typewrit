@@ -3,7 +3,7 @@
   import { legal } from '../../lib/legal';
 </script>
 
-<Doc title="Privacy Policy">
+<Doc title="Privacy Policy" path="/privacy" description="How typewrit handles your data: what we store, why, for how long, and your rights. No ad tracking and no tracking cookies.">
   <p class="lead">We collect as little as we can to run typewrit. No ads, no tracking across other sites, and we never sell your data.</p>
 
   <h2>The short version</h2>

@@ -3,7 +3,7 @@
   import { legal } from '../../lib/legal';
 </script>
 
-<Doc title="Terms of Service">
+<Doc title="Terms of Service" path="/terms" description="The rules for using typewrit, the online editor for LaTeX, Typst and Markdown: your work stays yours, play fair, and a free service run with care.">
   <p class="lead">typewrit is a place to write reports and papers in LaTeX, Typst or Markdown, alone or with others. These terms are the rules of the road. We tried to keep them short and readable.</p>
 
   <h2>1. Who we are</h2>

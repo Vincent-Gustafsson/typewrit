@@ -33,7 +33,7 @@
   let themeReady = $state(false);
 
   const routeId = $derived(page.route.id);
-  const isDoc = $derived(routeId === '/terms' || routeId === '/privacy');
+  const isDoc = $derived(routeId === '/terms' || routeId === '/privacy' || routeId === '/faq');
   const dark = $derived($theme === 'g100');
   const signedUp = $derived($me?.signedUp ? $me : undefined);
   const adminPage = $derived(routeId === '/admin' && !!signedUp?.admin);

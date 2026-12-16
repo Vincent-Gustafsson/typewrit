@@ -2,14 +2,24 @@
   import type { Snippet } from 'svelte';
   import { legal } from './lib/legal';
 
-  let { title, children }: { title: string; children: Snippet } = $props();
+  let { title, path, description, updated = true, children }: { title: string; path: string; description: string; updated?: boolean; children: Snippet } = $props();
+  const full = $derived(`${title} · typewrit`);
 </script>
 
-<svelte:head><title>{title} · typewrit</title></svelte:head>
+<svelte:head>
+  <title>{full}</title>
+  <meta name="description" content={description} />
+  <link rel="canonical" href="https://typewrit.app{path}" />
+  <meta property="og:url" content="https://typewrit.app{path}" />
+  <meta property="og:title" content={full} />
+  <meta property="og:description" content={description} />
+  <meta name="twitter:title" content={full} />
+  <meta name="twitter:description" content={description} />
+</svelte:head>
 
 <article class="doc">
   <h1>{title}</h1>
-  <p class="updated">Last updated {legal.updated}</p>
+  {#if updated}<p class="updated">Last updated {legal.updated}</p>{/if}
   {@render children()}
   <p class="back"><a href="/">Back to typewrit</a></p>
 </article>
