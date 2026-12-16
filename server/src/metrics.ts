@@ -41,15 +41,19 @@ async function saltFor(key: string, end: string) {
 }
 
 const counted = new Map<string, string>(); // user id -> the day they were last counted
-const touched = new Map<string, number>(); // user id -> when users.last_active_at was last written (at most every 5 minutes)
+const touched = new Map<string, number>(); // user id -> when users.last_active_at was last written (at most once a minute)
+
+/** Someone did something (a request, opening or editing in a project): users.last_active_at, at most once a minute */
+export function touch(userId: string) {
+  const now = Date.now();
+  if (now - (touched.get(userId) ?? 0) < 60_000) return;
+  touched.set(userId, now);
+  sql`update users set last_active_at = now() where id = ${userId}`.catch((e) => log.error("metrics", errorFields(e)));
+}
 
 /** A signed-up user did something: count them once a day as active in their country (CF-IPCountry) */
 export function seen(user: User, countryHeader?: string) {
-  const now = Date.now();
-  if (now - (touched.get(user.id) ?? 0) > 5 * 60_000) {
-    touched.set(user.id, now);
-    sql`update users set last_active_at = now() where id = ${user.id}`.catch((e) => log.error("metrics", errorFields(e)));
-  }
+  touch(user.id);
   const day = today();
   if (counted.get(user.id) === day) return;
   counted.set(user.id, day);

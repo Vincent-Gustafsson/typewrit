@@ -32,7 +32,7 @@
         <td>Until you delete the project or your account.</td>
       </tr>
       <tr>
-        <td><strong>Activity records.</strong> When you open or leave a project, when your LaTeX compiles and how long they take, which projects you were active in, a few feature events (like skipping the first-time tips) and the date you were last active.</td>
+        <td><strong>Activity records.</strong> When you open or leave a project, when your LaTeX compiles and how long they take, which projects you were active in, a few feature events (like skipping the first-time tips) and when you were last active.</td>
         <td>To see who is online in a project, keep the service running and fast, find bugs and understand how it is used.</td>
         <td>24 months, then deleted. Totals without any personal data (for example "42 active users that day") are kept.</td>
       </tr>

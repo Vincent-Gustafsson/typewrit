@@ -9,6 +9,7 @@ import { findUser, identityFromHeaders, type User } from "./auth.ts";
 import { db } from "./db/index.ts";
 import { documents, presence, projects, type ProjectType } from "./db/schema.ts";
 import { roleIn } from "./projects.ts";
+import { touch } from "./metrics.ts";
 import { blobPath } from "./files.ts";
 import { compileNow, isCompiling, lastBuild, scheduleCompile, type CompileMessage } from "./compile.ts";
 
@@ -124,6 +125,7 @@ export const collab = new Server<Context>({
   async connected({ context, documentName, connection }) {
     const [row] = await db.insert(presence).values({ userId: context.user.id, projectId: documentName }).returning({ id: presence.id });
     context.presenceId = row.id;
+    touch(context.user.id);
     const send = (msg: CompileMessage) => connection.sendStateless(JSON.stringify(msg));
     const last = lastBuild(documentName);
     if (last) send({ type: "compiled", ...last });
@@ -131,6 +133,7 @@ export const collab = new Server<Context>({
   },
 
   async onChange({ document, documentName, context }) {
+    if ((context as Context | undefined)?.user) touch((context as Context).user.id);
     if (latexDocs.has(documentName)) scheduleCompile(documentName, document, notifyAll(document), (context as Context | undefined)?.user?.id);
   },
 
@@ -189,6 +192,13 @@ export function closeConnections(match: (projectId: string, userId: string) => b
       connection.close();
     }
   }
+}
+
+/** Ids of the people with an editor open right now */
+export function onlineUsers() {
+  const people = new Set<string>();
+  for (const doc of collab.hocuspocus.documents.values()) for (const c of doc.getConnections()) people.add((c.context as Context).user.id);
+  return people;
 }
 
 /** Open editors right now: connections, people, projects */
