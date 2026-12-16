@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { sql } from "./db/index.ts";
 import type { Identity, User } from "./auth.ts";
-import { closeConnections, onlineNow } from "./collab.ts";
+import { closeConnections, onlineNow, onlineUsers } from "./collab.ts";
 import { deleteAccount } from "./account.ts";
 import { measureStorage, TZ } from "./metrics.ts";
 
@@ -25,7 +25,7 @@ const like = (q: string | undefined) => `%${(q ?? "").trim().replace(/[\\%_]/g, 
 
 // Latest storage sample per project
 const latestSizes = sql`
-  select s.project_id, s.document_bytes + s.disk_bytes as bytes, s.files
+  select s.project_id, s.document_bytes + s.disk_bytes as bytes, s.document_bytes + s.blob_bytes as quota_bytes, s.files
   from storage_samples s where s.day = (select max(day) from storage_samples)`;
 
 adminApi.get("/overview", async (c) => {
@@ -82,11 +82,14 @@ adminApi.get("/users", async (c) => {
       (select count(*) from project_members m where m.user_id = u.id and m.role = 'owner')::int as owned,
       (select count(*) from project_members m where m.user_id = u.id and m.role <> 'owner')::int as shared,
       (select coalesce(sum(s.bytes), 0)::float8 from (${latestSizes}) s join project_members m on m.project_id = s.project_id
-        where m.user_id = u.id and m.role = 'owner') as bytes
+        where m.user_id = u.id and m.role = 'owner') as bytes,
+      (select coalesce(sum(s.quota_bytes), 0)::float8 from (${latestSizes}) s join project_members m on m.project_id = s.project_id
+        where m.user_id = u.id and m.role = 'owner') as quota_bytes
     from users u
     where u.name ilike ${like(c.req.query("q"))} or u.email ilike ${like(c.req.query("q"))} or u.id = ${c.req.query("q") ?? ""}
     order by u.last_active_at desc nulls last, u.created_at desc limit 200`;
-  return c.json(rows);
+  const online = onlineUsers();
+  return c.json(rows.map((r) => ({ ...r, online: online.has(r.id) })));
 });
 
 adminApi.post("/users/:id/block", async (c) => {

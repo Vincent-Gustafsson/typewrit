@@ -15,7 +15,7 @@
 
   type UserRow = {
     id: string; name: string; email: string | null; created_at: number; last_active_at: number | null; blocked_at: number | null;
-    owned: number; shared: number; bytes: number;
+    owned: number; shared: number; bytes: number; quota_bytes: number; online: boolean;
   };
   type ProjectRow = {
     id: string; name: string; type: string; created_at: number; updated_at: number; owner: string | null; members: number;
@@ -85,7 +85,7 @@
   type Column = { key: string; label: string; sortable?: boolean; right?: boolean };
   const userColumns: Column[] = [
     { key: 'name', label: 'Name' }, { key: 'created_at', label: 'Joined' }, { key: 'last_active_at', label: 'Last active' },
-    { key: 'owned', label: 'Projects' }, { key: 'bytes', label: 'Storage' }, { key: 'actions', label: '', sortable: false },
+    { key: 'owned', label: 'Projects' }, { key: 'quota_bytes', label: 'Quota use' }, { key: 'bytes', label: 'On disk' }, { key: 'actions', label: '', sortable: false },
   ];
   const projectColumns: Column[] = [
     { key: 'name', label: 'Project' }, { key: 'owner', label: 'Owner' }, { key: 'members', label: 'People' },
@@ -156,8 +156,9 @@
                 <tr>
                   <td><div class="name">{row.name}{#if row.blocked_at}<span class="tag">Blocked</span>{/if}</div><div class="sub">{row.email ?? ''}</div></td>
                   <td>{date(row.created_at)}</td>
-                  <td>{ago(row.last_active_at)}</td>
+                  <td>{#if row.online}<span class="live" title="Has an editor open right now"><i></i>Online</span>{:else}{ago(row.last_active_at)}{/if}</td>
                   <td>{row.owned} own{row.shared ? ` · ${row.shared} shared` : ''}</td>
+                  <td>{bytes(row.quota_bytes)}</td>
                   <td>{bytes(row.bytes)}</td>
                   <td class="act">
                     {#if row.id !== me}
@@ -266,6 +267,8 @@
   tbody tr:first-child td { border-top: 0; }
   tbody tr:hover td { background: var(--hover); }
   .name { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .live { display: inline-flex; align-items: center; gap: 6px; }
+  .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
   .sub { margin-top: 2px; font-size: 12px; color: var(--muted); }
   .tag { padding: 1px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; color: var(--red); background: color-mix(in srgb, var(--red) 16%, transparent); }
   .empty { padding: 24px 16px; color: var(--muted); }
