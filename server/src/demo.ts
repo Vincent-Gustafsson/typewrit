@@ -2,7 +2,8 @@
 // one compile at a time (a short queue), 20 per hour per address, a cap per day, and an env switch (DEMO_LATEX=off).
 // Nothing is kept: the files live in a temp folder that is deleted after, and only counters go to the database.
 // The address is only held in memory, as in errors.ts: never logged, shipped or stored.
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "./db/index.ts";
@@ -70,7 +71,10 @@ async function build(source: string): Promise<Built> {
 let chain: Promise<unknown> = Promise.resolve();
 let waiting = 0;
 
-demoApi.post("/compile", async (c) => {
+const tooBig = (c: Context) => c.json({ error: "The demo takes up to 50 KB of text." }, 413);
+
+// bodyLimit also stops a body sent without a length (chunked) at 50 KB, instead of reading all of it first
+demoApi.post("/compile", bodyLimit({ maxSize: MAX_SOURCE, onError: tooBig }), async (c) => {
   if (process.env.DEMO_LATEX === "off") return c.json({ error: "The LaTeX demo is switched off right now." }, 503);
   if (Number(c.req.header("content-length") ?? 0) > MAX_SOURCE) return c.json({ error: "The demo takes up to 50 KB of text." }, 413);
   const source = await c.req.text();
