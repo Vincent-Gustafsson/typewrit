@@ -76,7 +76,9 @@ api.get("/me", async (c) => {
   const user = await findUser(identity.sub);
   if (user?.blockedAt) return c.json({ signedUp: true, blocked: true, user: { id: user.id, name: user.name } });
   if (user) return c.json({ signedUp: true, user: { id: user.id, name: user.name }, admin: identity.admin, tipsSeen: !!user.tipsSeenAt });
-  return c.json({ signedUp: false, suggestedName: identity.name, tosVersion: TOS_VERSION });
+  // Someone who accepted older Terms keeps the name they chose; a new account starts from the provider's
+  const [before] = await db.select({ name: users.name }).from(users).where(eq(users.id, identity.sub));
+  return c.json({ signedUp: false, suggestedName: before?.name ?? identity.name, returning: !!before, tosVersion: TOS_VERSION });
 });
 
 api.post("/signup", async (c) => {

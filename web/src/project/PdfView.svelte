@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount, flushSync } from "svelte";
-  import * as pdfjs from "pdfjs-dist";
+  import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
   import { reportError } from "../lib/report";
-  import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+  import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -30,6 +30,7 @@
   let sizes = $state<{ w: number; h: number }[]>([]); // page sizes in CSS px at 100 %
   $effect(() => { pages = sizes.length; });
   let doc: pdfjs.PDFDocumentProxy | undefined;
+  let failed = $state(false); // the PDF couldn't be read or drawn: say so instead of staying empty
   let loadGen = 0;
   let renderGen = 0;
   let sharpenTimer: ReturnType<typeof setTimeout> | undefined;
@@ -59,7 +60,7 @@
         out.push(canvas);
       }
     } catch (e) {
-      if (current()) reportError(e, "pdf render"); // else: superseded, the doc may be gone
+      if (current()) { reportError(e, "pdf render"); failed = true; } // else: superseded, the doc may be gone
       return null;
     }
     return out;
@@ -91,6 +92,7 @@
       d = await pdfjs.getDocument({ data: bytes.slice() }).promise; // slice: PDF.js may take the buffer
     } catch (e) {
       reportError(e, "pdf load");
+      if (g === loadGen) failed = true;
       return;
     }
     const next: { w: number; h: number }[] = [];
@@ -101,6 +103,7 @@
     const z = fit ? fitZoom(next) : zoom;
     const canvases = g === loadGen && (await renderPages(d, z, () => g === loadGen));
     if (!canvases) return d.loadingTask.destroy();
+    failed = false;
     renderGen++; // a sharpen of the old document is stale now
     flushSync(() => {
       sizes = next;
@@ -171,6 +174,9 @@
 </script>
 
 <div class="viewer">
+  {#if failed && !sizes.length}
+    <p class="failed">Couldn't show the preview in this browser. Download PDF still works, and updating your browser may fix it.</p>
+  {/if}
   <div class="scroller" bind:this={scroller}>
     <div class="pages" style="padding: {PAD}px; gap: {snap(GAP * zoom)}px">
       {#each sizes as p, i}
@@ -183,6 +189,7 @@
 <style>
   .viewer { position: absolute; inset: 0; background: var(--pdf-bg); }
   .scroller { position: absolute; inset: 0; overflow: auto; }
+  .failed { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; font-size: 14px; color: var(--cds-text-secondary); pointer-events: none; }
   .pages {
     display: flex; flex-direction: column; align-items: center;
     width: max-content; min-width: 100%; box-sizing: border-box;

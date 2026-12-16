@@ -4,7 +4,7 @@
   import { api, json, type Me } from '../lib/api';
   import { logout } from '../lib/auth';
 
-  let { suggestedName, tosVersion, onDone }: { suggestedName: string; tosVersion: number; onDone: (me: Me) => void } = $props();
+  let { suggestedName, returning = false, tosVersion, onDone }: { suggestedName: string; returning?: boolean; tosVersion: number; onDone: (me: Me) => void } = $props();
 
   let name = $state(suggestedName);
   let accepted = $state(false);
@@ -24,10 +24,10 @@
   }
 </script>
 
-<Modal open class="signup" modalHeading="Nice to meet you" primaryButtonText="Start writing" secondaryButtonText="Cancel"
+<Modal open class="signup" modalHeading={returning ? "We updated our Terms" : "Nice to meet you"} primaryButtonText="Start writing" secondaryButtonText="Cancel"
   primaryButtonDisabled={!name.trim() || !accepted || saving} preventCloseOnClickOutside
   on:close={(e) => e.preventDefault()} on:click:button--secondary={logout} on:submit={submit}>
-  <p class="intro">One last thing before you start writing.</p>
+  <p class="intro">{returning ? "Please accept the updated Terms to keep writing. Your projects are untouched." : "One last thing before you start writing."}</p>
   <form onsubmit={(e) => (e.preventDefault(), submit())}>
     <TextInput size="xl" labelText="Your name" helperText="Shown to people you share projects with" bind:value={name} maxlength={80} />
     <div>
