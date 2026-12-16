@@ -1,4 +1,17 @@
 <script lang="ts">
+  const ld = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: 'typewrit',
+    url: 'https://typewrit.app/',
+    description: 'An online editor for reports and papers. Write LaTeX, Typst or Markdown in your browser, see the result as you type, and write it together with your co-authors.',
+    applicationCategory: 'UtilitiesApplication',
+    operatingSystem: 'Any (web browser)',
+    browserRequirements: 'Requires JavaScript',
+    inLanguage: 'en',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+    featureList: ['LaTeX, Typst and Markdown in one editor', 'Live preview', 'Real-time collaboration', 'Download as PDF or zip']
+  }).replace(/</g, '\\u003c');
   // Landing page: big type, a lot of space, one small live example per point
   import { Button } from 'carbon-components-svelte';
   import Light from 'carbon-icons-svelte/lib/Light.svelte';
@@ -22,6 +35,7 @@
 <svelte:head>
   <link rel="canonical" href="https://typewrit.app/" />
   <meta property="og:url" content="https://typewrit.app/" />
+  {@html `<script type="application/ld+json">${ld}</script>`}
 </svelte:head>
 
 <div class="landing">

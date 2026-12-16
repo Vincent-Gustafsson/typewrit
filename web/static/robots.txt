@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /p/
+Disallow: /join/
+Disallow: /admin
+Disallow: /api/
+
+Sitemap: https://typewrit.app/sitemap.xml
