@@ -3,27 +3,57 @@
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, parse } from "node:path";
+import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import * as Y from "yjs";
 import { db } from "./db/index.ts";
 import { compiles, projects } from "./db/schema.ts";
-import { blobPath, manifestPath, pdfPath, projectDir, safePath } from "./files.ts";
+import { blobPath, cachePath, manifestPath, pdfPath, projectDir, safePath } from "./files.ts";
 import { requestThumbnail } from "./thumbs.ts";
 import { errorFields, log } from "./telemetry.ts";
 
 const TIMEOUT = 20_000;
+const MAX_RUNNING = 2;
+const MEMORY = 1536 * 2 ** 20;
+const FILE_SIZE = 256 * 2 ** 20;
 const engines: Record<string, string> = { pdflatex: "-pdf", xelatex: "-pdfxe", lualatex: "-pdflua" };
+const sandbox = fileURLToPath(new URL("./sandbox.py", import.meta.url));
 
 type Result = { ok: boolean; log: string; timedOut: boolean; pages: number | null };
 
-// A guest's document (the demo) is untrusted: no shell escape, and TeX may only open files in the current folder (paranoid)
+// biber unpacks itself before it runs, and a compile may not run anything from its own folder: unpack it once, here
+// (compiles may only write its lock file)
+const biberDir = cachePath("biber");
+const biberReady = mkdir(biberDir, { recursive: true })
+  .then(() => run("biber", ["--version"], biberDir, { env: { PATH: process.env.PATH, HOME: biberDir, PAR_GLOBAL_TEMP: biberDir } }))
+  .catch(() => {});
+
+let running = 0;
+const waiting: (() => void)[] = [];
+
+// Every document is untrusted. The compile runs in sandbox.py (only its folder, TeX Live and the system; no /proc,
+// no other projects, no network), with an empty environment, no shell escape and no latexmkrc (Perl).
 export async function latexmk(dir: string, mainFile: string, engine: string, guest = false): Promise<Result> {
-  // -g: always run; otherwise latexmk can decide nothing changed (e.g. after a file was deleted) and repeat the old error
-  const args = [engines[engine], "-g", "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", ...(guest ? ["-no-shell-escape"] : []), mainFile];
-  const code = await run("latexmk", args, dir, guest ? { timeout: 10_000, env: { ...process.env, openin_any: "p", openout_any: "p" } } : {});
-  const log = await readFile(join(dir, `${parse(mainFile).name}.log`), "utf8").catch(() => (code === null ? "Timed out" : "Compile failed"));
-  const pages = log.match(/Output written on .*?\((\d+) pages?/)?.[1];
-  return { ok: code === 0, log, timedOut: code === null, pages: pages ? Number(pages) : null };
+  await biberReady;
+  if (running >= MAX_RUNNING) await new Promise<void>((r) => waiting.push(r));
+  running++;
+  try {
+    // -g: always run; otherwise latexmk can decide nothing changed (e.g. after a file was deleted) and repeat the old error
+    const args = [dir, biberDir, join(biberDir, "inc.lock"), String(MEMORY), String(FILE_SIZE), "latexmk", "-norc", engines[engine], "-g",
+      "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", "-no-shell-escape", mainFile];
+    const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, TEXMFVAR: join(dir, ".texmf-var"), PAR_GLOBAL_TEMP: biberDir, openin_any: "p", openout_any: "p" };
+    const code = await run("python3", [sandbox, ...args], dir, { timeout: guest ? 10_000 : TIMEOUT, env });
+    if (code === 125) {
+      log.error("latex sandbox unavailable");
+      return { ok: false, log: "Compiling is unavailable right now.", timedOut: false, pages: null };
+    }
+    const out = await readFile(join(dir, `${parse(mainFile).name}.log`), "utf8").catch(() => (code === null ? "Timed out" : "Compile failed"));
+    const pages = out.match(/Output written on .*?\((\d+) pages?/)?.[1];
+    return { ok: code === 0, log: out, timedOut: code === null, pages: pages ? Number(pages) : null };
+  } finally {
+    running--;
+    waiting.shift()?.();
+  }
 }
 
 // Exit code, or null if it was killed. Its own process group, so the timeout also kills pdflatex, biber…
@@ -116,7 +146,8 @@ async function writeFiles(id: string, dir: string, files: Y.Map<FileEntry>) {
       now[p] = file.blob;
     }
   }
-  for (const p of Object.keys(before)) if (!(p in now)) await rm(join(dir, p), { force: true });
+  // A compile can write this file, so its paths are checked again
+  for (const p of Object.keys(before)) if (!(p in now) && safePath(p) === p) await rm(join(dir, p), { force: true });
   await mkdir(dirname(manifestPath(id)), { recursive: true });
   await writeFile(manifestPath(id), JSON.stringify(now));
 }
