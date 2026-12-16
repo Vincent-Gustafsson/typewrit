@@ -35,6 +35,7 @@ adminApi.get("/overview", async (c) => {
       (select count(*) from users where created_at >= date_trunc('day', now() at time zone ${TZ}) at time zone ${TZ})::int as signups,
       (select count(*) from compiles where started_at >= date_trunc('day', now() at time zone ${TZ}) at time zone ${TZ})::int as compiles,
       (select count(*) from compiles where not ok and started_at >= date_trunc('day', now() at time zone ${TZ}) at time zone ${TZ})::int as failed,
+      (select coalesce(sum(compiles), 0) from demo_stats where day = (now() at time zone ${TZ})::date)::int as demo,
       (select count(*) from users)::int as users,
       (select count(*) from users where blocked_at is not null)::int as blocked,
       (select count(*) from projects)::int as projects`;
@@ -54,6 +55,9 @@ adminApi.get("/overview", async (c) => {
     group by country order by users desc, country`;
   const signupCountries = await sql`
     select country, sum(count)::int as users from signup_countries group by country order by users desc, country`;
+  const demo = await sql`
+    select to_char(day, 'YYYY-MM-DD') as day, compiles, failed, limited
+    from demo_stats where day > (now() at time zone ${TZ})::date - 181 order by day`;
   const live = await measureStorage();
   const storage = { at: live.at, database_bytes: live.databaseBytes, files_bytes: live.filesBytes, volume_bytes: live.volumeBytes, volume_free_bytes: live.volumeFreeBytes };
   const storageDays = await sql`
@@ -69,7 +73,7 @@ adminApi.get("/overview", async (c) => {
     from (${latestSizes}) s join project_members m on m.project_id = s.project_id and m.role = 'owner' join users u on u.id = m.user_id
     group by u.id, u.name order by bytes desc limit 10`;
   const [{ sample_day }] = await sql`select to_char(max(day), 'YYYY-MM-DD') as sample_day from storage_samples`;
-  return c.json({ now: onlineNow(), sampleDay: sample_day, today, days, active, countries, signupCountries, storage, storageDays, biggestProjects, biggestUsers });
+  return c.json({ now: onlineNow(), sampleDay: sample_day, today, days, active, countries, signupCountries, demo, storage, storageDays, biggestProjects, biggestUsers });
 });
 
 adminApi.get("/users", async (c) => {

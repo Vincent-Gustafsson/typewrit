@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Identity, User } from "./auth.ts";
-import { FIRST_FILE, storeSample, tellProject } from "./collab.ts";
+import { FIRST_FILE, storeFiles, storeSample, tellProject } from "./collab.ts";
 import { db } from "./db/index.ts";
 import { PROJECT_TYPES, projectMembers, projects, type ProjectType } from "./db/schema.ts";
 import { blobPath, pdfPath, projectDir, safePath, thumbPath } from "./files.ts";
@@ -68,6 +68,17 @@ projectsApi.post("/", async (c) => {
   if (!name) return c.json({ error: "name must be 1 to 100 characters" }, 400);
   const type = body.type as ProjectType;
   if (!PROJECT_TYPES.includes(type)) return c.json({ error: "type must be latex, typst or markdown" }, 400);
+  // The guest demo's document, carried over when someone logs in: text files only, small
+  let texts: Record<string, string> | undefined;
+  if (body.files !== undefined) {
+    const raw = body.files as Record<string, unknown> | null;
+    const entries = raw && typeof raw === "object" ? Object.entries(raw) : [];
+    const paths = entries.map(([p]) => safePath(p));
+    const ok = entries.length > 0 && entries.length <= 20 && paths.every((p) => p && p.length <= 200)
+      && entries.every(([, t]) => typeof t === "string" && t.length <= 100_000) && entries.reduce((n, [, t]) => n + (t as string).length, 0) <= 200_000;
+    if (!ok || (type !== "markdown" && !paths.includes(FIRST_FILE[type]))) return c.json({ error: "not a valid document" }, 400);
+    texts = Object.fromEntries(entries.map(([, t], i) => [paths[i]!, t as string]));
+  }
   const user = c.get("user");
   const [{ owned }] = await db.select({ owned: sql<number>`count(*)::int` }).from(projectMembers)
     .where(and(eq(projectMembers.userId, user.id), eq(projectMembers.role, "owner")));
@@ -79,7 +90,8 @@ projectsApi.post("/", async (c) => {
     await tx.insert(projectMembers).values({ projectId: p.id, userId: user.id, role: "owner" });
     return p;
   });
-  if (!owned) await storeSample(p.id, type);
+  if (texts) await storeFiles(p.id, texts);
+  else if (!owned) await storeSample(p.id, type);
   const { id, engine, mainFile, updatedAt } = p;
   return c.json({ id, name, type, engine, mainFile, thumbAt: null, excerpt: null, updatedAt, role: "owner", owner: user.name, members: 1 }, 201);
 });

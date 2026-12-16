@@ -32,8 +32,8 @@ export function takeGoodbye() {
 }
 
 // Comes back to this page afterwards (e.g. an invite link)
-export function loginWith(provider: Provider) {
-  location.assign(`/api/auth/login?${new URLSearchParams({ provider, return: location.pathname })}`);
+export function loginWith(provider: Provider, returnTo = location.pathname) {
+  location.assign(`/api/auth/login?${new URLSearchParams({ provider, return: returnTo })}`);
 }
 
 export async function logout() {

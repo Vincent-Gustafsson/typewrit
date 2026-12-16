@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { users } from "./db/schema.ts";
 import { TOS_VERSION, authApi, authenticated, cleanupSessions, findUser, oidcConfigured, requireUser, sameOrigin, type Identity } from "./auth.ts";
 import { projectsApi } from "./projects.ts";
-import { typstApi } from "./typst.ts";
+import { typstApi, typstFontsApi } from "./typst.ts";
 import { invitesApi, sharingApi } from "./sharing.ts";
 import { closeStalePresence, collab } from "./collab.ts";
 import { backfillThumbnails } from "./thumbs.ts";
@@ -17,6 +17,7 @@ import { cleanupUnfinishedSignups, meApi } from "./account.ts";
 import { keycloakAdmin } from "./keycloak.ts";
 import { errorFields, flushLogs, log } from "./telemetry.ts";
 import { errorsApi } from "./errors.ts";
+import { demoApi } from "./demo.ts";
 
 await migrateDb();
 await closeStalePresence();
@@ -64,6 +65,8 @@ app.get("/readyz", async (c) => {
 app.use("/api/*", sameOrigin);
 app.route("/api/auth", authApi);
 app.route("/api/errors", errorsApi);
+app.route("/api/demo", demoApi);
+app.route("/api/typst", typstFontsApi);
 
 const api = new Hono<{ Variables: { identity: Identity } }>().basePath("/api");
 api.use("*", authenticated);

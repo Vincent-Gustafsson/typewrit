@@ -36,12 +36,14 @@ const send = (bytes: Buffer | null, type: string) =>
     ? new Response(new Uint8Array(bytes), { headers: { "Content-Type": type, "Cache-Control": "private, max-age=31536000, immutable" } })
     : new Response("not found", { status: 404 });
 
+// Fonts are a fixed list, so they are open to everyone (the guest demo needs them); packages need a login
+export const typstFontsApi = new Hono().get("/fonts/:name", async (c) => {
+  const name = c.req.param("name");
+  if (!fontName.test(name)) return c.text("not found", 404);
+  return send(await cached(`typst/fonts/${name}`, FONTS + name).catch(() => null), "font/otf");
+});
+
 export const typstApi = new Hono()
-  .get("/fonts/:name", async (c) => {
-    const name = c.req.param("name");
-    if (!fontName.test(name)) return c.text("not found", 404);
-    return send(await cached(`typst/fonts/${name}`, FONTS + name).catch(() => null), "font/otf");
-  })
   .get("/packages/preview/:file", async (c) => {
     const file = c.req.param("file");
     if (!packageName.test(file)) return c.text("not found", 404);

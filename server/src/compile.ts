@@ -16,21 +16,22 @@ const engines: Record<string, string> = { pdflatex: "-pdf", xelatex: "-pdfxe", l
 
 type Result = { ok: boolean; log: string; timedOut: boolean; pages: number | null };
 
-async function latexmk(dir: string, mainFile: string, engine: string): Promise<Result> {
+// A guest's document (the demo) is untrusted: no shell escape, and TeX may only open files in the current folder (paranoid)
+export async function latexmk(dir: string, mainFile: string, engine: string, guest = false): Promise<Result> {
   // -g: always run; otherwise latexmk can decide nothing changed (e.g. after a file was deleted) and repeat the old error
-  const args = [engines[engine], "-g", "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", mainFile];
-  const code = await run("latexmk", args, dir);
+  const args = [engines[engine], "-g", "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", ...(guest ? ["-no-shell-escape"] : []), mainFile];
+  const code = await run("latexmk", args, dir, guest ? { timeout: 10_000, env: { ...process.env, openin_any: "p", openout_any: "p" } } : {});
   const log = await readFile(join(dir, `${parse(mainFile).name}.log`), "utf8").catch(() => (code === null ? "Timed out" : "Compile failed"));
   const pages = log.match(/Output written on .*?\((\d+) pages?/)?.[1];
   return { ok: code === 0, log, timedOut: code === null, pages: pages ? Number(pages) : null };
 }
 
 // Exit code, or null if it was killed. Its own process group, so the timeout also kills pdflatex, biber…
-function run(cmd: string, args: string[], cwd: string): Promise<number | null> {
+function run(cmd: string, args: string[], cwd: string, opts: { timeout?: number; env?: NodeJS.ProcessEnv } = {}): Promise<number | null> {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd, detached: true, stdio: "ignore" });
+    const child = spawn(cmd, args, { cwd, detached: true, stdio: "ignore", env: opts.env });
     let killed = false;
-    const timer = setTimeout(() => { killed = true; process.kill(-child.pid!, "SIGKILL"); }, TIMEOUT);
+    const timer = setTimeout(() => { killed = true; process.kill(-child.pid!, "SIGKILL"); }, opts.timeout ?? TIMEOUT);
     child.on("error", () => resolve(-1));
     child.on("exit", (code) => {
       clearTimeout(timer);

@@ -14,9 +14,9 @@
   import Asleep from 'carbon-icons-svelte/lib/Asleep.svelte';
   import Dashboard from 'carbon-icons-svelte/lib/Dashboard.svelte';
   import { loadConfig, setMemberHint, takeJustLoggedIn } from '../lib/auth';
-  import { api, type Me } from '../lib/api';
+  import { api, json, type Me, type Project } from '../lib/api';
   import { crumb, me, opening, theme, toggleTheme, welcome } from '../lib/session';
-  import { trackPage } from '../lib/umami';
+  import { trackEvent, trackPage } from '../lib/umami';
   import Landing from '../landing/Landing.svelte';
   import SignupDialog from '../landing/SignupDialog.svelte';
   import Account from '../Account.svelte';
@@ -34,6 +34,7 @@
 
   const routeId = $derived(page.route.id);
   const isDoc = $derived(routeId === '/terms' || routeId === '/privacy' || routeId === '/faq');
+  const isTry = $derived(routeId === '/try'); // the guest demo: for anyone, logged in or not
   const dark = $derived($theme === 'g100');
   const signedUp = $derived($me?.signedUp ? $me : undefined);
   const adminPage = $derived(routeId === '/admin' && !!signedUp?.admin);
@@ -79,10 +80,29 @@
     if (signedUp && $welcome) sessionStorage.setItem('typewrit-welcomed', '1');
   });
 
+  // A demo document (/try) carried through the login becomes a normal project
+  let importing = false;
+  $effect(() => {
+    const saved = signedUp && !signedUp.blocked && !importing ? sessionStorage.getItem('typewrit-demo') : null;
+    if (!saved) return;
+    importing = true;
+    sessionStorage.removeItem('typewrit-demo');
+    importDemo(saved);
+  });
+  async function importDemo(saved: string) {
+    try {
+      const { type, files } = JSON.parse(saved);
+      const p = await api<Project>('/projects', json('POST', { name: 'My first report', type, files }));
+      api('/events', json('POST', { events: [{ name: 'demo.imported', props: { type } }] })).catch(() => {});
+      trackEvent('try-signup');
+      goto(`/p/${p.id}`);
+    } catch { /* the document is gone; the home page opens as usual */ }
+  }
+
   // Reported to Umami as a route, never with ids or tokens
   const route = $derived.by(() => {
     if (!routeId) return '';
-    if (isDoc) return routeId;
+    if (isDoc || isTry) return routeId;
     if (status === 'out') return routeId === '/' ? '/landing' : routeId === '/join/[token]' ? '/join/:token' : '/login';
     if (status !== 'in') return '';
     if (!signedUp) return '/welcome';
@@ -99,7 +119,7 @@
 {#snippet shell()}
   <Header href="/">
     <svelte:fragment slot="platform"><span class="logo" aria-hidden="true"><LogoGlyph /></span>typewrit</svelte:fragment>
-    {#if $crumb && routeId === '/p/[id]'}<span class="divider" aria-hidden="true"></span><span class="crumb"><TypeIcon type={$crumb.type} size={20} /><span class="crumb-name">{$crumb.name}</span></span>{/if}
+    {#if $crumb && (routeId === '/p/[id]' || isTry)}<span class="divider" aria-hidden="true"></span><span class="crumb"><TypeIcon type={$crumb.type} size={20} /><span class="crumb-name">{$crumb.name}</span></span>{/if}
     {#if routeId === '/admin'}<span class="divider" aria-hidden="true"></span><span class="crumb">Admin</span>{/if}
     <HeaderUtilities>
       <div id="header-tools"></div>
@@ -114,7 +134,7 @@
   </Header>
 
   <main>
-    {#if isDoc}
+    {#if isDoc || isTry}
       {@render children()}
     {:else if status === 'loading'}
       <div class="narrow-page"><InlineLoading description="Logging you in…" /></div>
@@ -131,7 +151,7 @@
   </main>
 {/snippet}
 
-{#if isDoc}
+{#if isDoc || isTry}
   {@render shell()}
 {:else if status === 'out'}
   {#if routeId === '/'}

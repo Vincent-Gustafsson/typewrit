@@ -6,11 +6,12 @@
   import { config, loginWith, type Provider } from '../lib/auth';
   import { trackEvent } from '../lib/umami';
 
-  let { kind = 'secondary', stacked = false, page }: { kind?: 'secondary' | 'tertiary'; stacked?: boolean; page: string } = $props();
+  let { kind = 'secondary', stacked = false, page, returnTo, onbefore }: { kind?: 'secondary' | 'tertiary'; stacked?: boolean; page: string; returnTo?: string; onbefore?: () => void } = $props();
 
   async function login(provider: Provider) {
     await Promise.race([trackEvent('login', { provider, page }), new Promise((r) => setTimeout(r, 300))]);
-    loginWith(provider);
+    onbefore?.();
+    loginWith(provider, returnTo);
   }
 </script>
 
@@ -27,4 +28,5 @@
   .stacked { flex-direction: column; align-items: stretch; max-width: 340px; }
   .stacked :global(.bx--btn) { max-width: none; width: 100%; }
   .dev { margin-top: 4px; }
+  .dev :global(.bx--btn) { padding-left: 0; }
 </style>
