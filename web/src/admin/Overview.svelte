@@ -76,6 +76,17 @@
     options: { ...common, datasets: { bar: { grouped: false, maxBarThickness: 28 } }, scales: axes() },
   });
 
+  // Every finished day's total, and today's live count as the last point
+  const totals = $derived([...days.filter((d) => d.users_total != null).map((d) => ({ label: label(d.day), n: d.users_total as number })), { label: 'Today', n: overview.today.users }]);
+  const totalChart = $derived<ChartConfiguration>({
+    type: 'line',
+    data: {
+      labels: totals.map((t) => t.label),
+      datasets: [{ label: 'Users', data: totals.map((t) => t.n), borderColor: pal.blue, backgroundColor: pal.blue, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.3 }],
+    },
+    options: { ...common, scales: axes() },
+  });
+
   const compileChart = $derived<ChartConfiguration>({
     type: 'bar',
     data: {
@@ -185,6 +196,10 @@
     <section class="card">
       <header><h2>Active users per week and month</h2><span class="legend"><i class="soft"></i>Weekly<i></i>Monthly</span></header>
       {#if overview.active.length}<Chart config={rolling} />{:else}<p class="none">Nothing counted yet.</p>{/if}
+    </section>
+    <section class="card">
+      <header><h2>Total users</h2><span class="legend"><i></i>Accounts</span></header>
+      <Chart config={totalChart} />
     </section>
     <section class="card">
       <header><h2>Storage</h2><span class="legend"><i></i>Files<i class="soft"></i>Database</span></header>

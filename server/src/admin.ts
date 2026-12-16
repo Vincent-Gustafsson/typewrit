@@ -40,7 +40,7 @@ adminApi.get("/overview", async (c) => {
       (select count(*) from users where blocked_at is not null)::int as blocked,
       (select count(*) from projects)::int as projects`;
   const days = await sql`
-    select to_char(day, 'YYYY-MM-DD') as day, active_users, new_users, editors, sessions, compiles, compiles_failed,
+    select to_char(day, 'YYYY-MM-DD') as day, users_total, active_users, new_users, editors, sessions, compiles, compiles_failed,
       compile_ms_p50, compile_ms_p95, session_minutes_p50
     from daily_stats where rolled_up_at is not null and day > (now() at time zone ${TZ})::date - 181 order by day`;
   const active = await sql`
