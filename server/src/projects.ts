@@ -9,6 +9,7 @@ import { FIRST_FILE, storeFiles, storeSample, tellProject } from "./collab.ts";
 import { db } from "./db/index.ts";
 import { PROJECT_TYPES, projectMembers, projects, type ProjectType } from "./db/schema.ts";
 import { blobPath, pdfPath, projectDir, safePath, thumbPath } from "./files.ts";
+import { diskLow, fullMessage, MAX_PROJECTS, ownerOf, projectsMessage, QUOTA, quotaMessage, storageUsed } from "./storage.ts";
 import { storeThumbnail } from "./thumbs.ts";
 
 export const projectsApi = new Hono<{ Variables: { identity: Identity; user: User } }>();
@@ -82,6 +83,7 @@ projectsApi.post("/", async (c) => {
   const user = c.get("user");
   const [{ owned }] = await db.select({ owned: sql<number>`count(*)::int` }).from(projectMembers)
     .where(and(eq(projectMembers.userId, user.id), eq(projectMembers.role, "owner")));
+  if (owned >= MAX_PROJECTS) return c.json({ error: projectsMessage }, 403);
   const p = await db.transaction(async (tx) => {
     const [p] = await tx
       .insert(projects)
@@ -141,7 +143,11 @@ projectsApi.post(
     const role = await roleIn(id, c.get("user").id);
     if (!role) return c.json({ error: "not found" }, 404);
     if (role === "viewer") return c.json({ error: "you can only view this project" }, 403);
+    if (await diskLow()) return c.json({ error: fullMessage }, 507);
     const data = new Uint8Array(await c.req.arrayBuffer());
+    // The owner's quota, whoever uploads
+    const owner = await ownerOf(id);
+    if (owner && (await storageUsed(owner)) + data.length > QUOTA) return c.json({ error: quotaMessage }, 403);
     const blob = createHash("sha256").update(data).digest("hex");
     await mkdir(dirname(blobPath(id, blob)), { recursive: true });
     await writeFile(blobPath(id, blob), data);

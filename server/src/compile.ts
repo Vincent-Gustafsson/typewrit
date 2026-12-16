@@ -8,6 +8,7 @@ import { db } from "./db/index.ts";
 import { compiles, projects } from "./db/schema.ts";
 import { blobPath, cachePath, manifestPath, pdfPath, projectDir, safePath } from "./files.ts";
 import { DISK, run, runSandboxed, trimFolder, UNAVAILABLE } from "./sandbox.ts";
+import { diskLow, fullMessage } from "./storage.ts";
 import { requestThumbnail } from "./thumbs.ts";
 import { errorFields, log } from "./telemetry.ts";
 
@@ -31,21 +32,28 @@ const waiting: (() => void)[] = [];
 // no other projects, no network), with an empty environment, no shell escape and no latexmkrc (Perl).
 export async function latexmk(dir: string, mainFile: string, engine: string, guest = false): Promise<Result> {
   await biberReady;
+  if (await diskLow()) return { ok: false, log: fullMessage, timedOut: false, pages: null };
   if (running >= MAX_RUNNING) await new Promise<void>((r) => waiting.push(r));
   running++;
   try {
     // -g: always run; otherwise latexmk can decide nothing changed (e.g. after a file was deleted) and repeat the old error
     const command = ["latexmk", "-norc", engines[engine], "-g", "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", "-no-shell-escape", mainFile];
     const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, TEXMFVAR: join(dir, ".texmf-var"), PAR_GLOBAL_TEMP: biberDir, openin_any: "p", openout_any: "p" };
-    const code = await runSandboxed(dir, command, { timeout: guest ? 10_000 : TIMEOUT, env, readonly: [biberDir], writable: [join(biberDir, "inc.lock")] });
+    const stderr = { text: "" };
+    const code = await runSandboxed(dir, command, { timeout: guest ? 10_000 : TIMEOUT, env, readonly: [biberDir], writable: [join(biberDir, "inc.lock")], stderr });
     // Whatever a compile leaves behind stays in the folder: empty it when it has grown too big
-    if (await trimFolder(dir, ".typewrit")) await rm(join(dir, ".typewrit", "files.json"), { force: true });
+    const manifest = join(dir, ".typewrit", "files.json");
+    const tracked = new Set(Object.keys(JSON.parse(await readFile(manifest, "utf8").catch(() => "{}")) as object));
+    if (await trimFolder(dir, ".typewrit", tracked)) await rm(manifest, { force: true });
     if (code === UNAVAILABLE) {
       log.error("latex sandbox unavailable");
       return { ok: false, log: "Compiling is unavailable right now.", timedOut: false, pages: null };
     }
     if (code === DISK) return { ok: false, log: "The compile was stopped because it wrote too much.", timedOut: false, pages: null };
-    const out = await readFile(join(dir, `${parse(mainFile).name}.log`), "utf8").catch(() => (code === null ? "Timed out" : "Compile failed"));
+    let out = await readFile(join(dir, `${parse(mainFile).name}.log`), "utf8").catch(() => (code === null ? "Timed out" : "Compile failed"));
+    // latexmk's own messages are in stderr too; only a bare "<program>: <file>: Permission denied" is worth adding
+    const denied = code === 0 ? "" : stderr.text.split("\n").filter((l) => /Permission denied|not allowed/.test(l)).slice(0, 3).map((l) => l.replace(dir, ".")).join("\n");
+    if (denied) out += `\n! ${denied.split("\n")[0].replace(/^\S+: /, "")}\n${denied}\n`;
     const pages = out.match(/Output written on .*?\((\d+) pages?/)?.[1];
     return { ok: code === 0, log: out, timedOut: code === null, pages: pages ? Number(pages) : null };
   } finally {
