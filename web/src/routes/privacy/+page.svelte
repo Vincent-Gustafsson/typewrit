@@ -47,6 +47,16 @@
         <td>Counts are kept; they contain no personal data.</td>
       </tr>
       <tr>
+        <td><strong>Error reports and server logs.</strong> When something breaks in your browser or on our server, a short report is sent to our own logging tool: the error message and where in our code it happened, your browser's name and version, your operating system, which page of the app you were on (as a pattern like "a project", never its address) and the version of typewrit. The server also writes log lines about requests (which kind of page, the result, how long it took) and about its own errors. Names, email addresses, project and account ids, document contents, cookies and IP addresses are not included; ids and emails that turn up inside an error message are replaced before it is stored. A new kind of error sends a short alert to the person who runs typewrit.</td>
+        <td>To find and fix bugs, and to notice when the service is down or broken.</td>
+        <td>30 days, then deleted.</td>
+      </tr>
+      <tr>
+        <td><strong>Trying the editor without an account.</strong> The demo page needs no login. What you type stays in your browser. For LaTeX only, the text of your document is sent to our server to be compiled and is deleted right after; for Typst and Markdown nothing is sent. To limit use of the demo, we count requests per network address in the server's memory for up to an hour; the address is not written to our database or logs. We keep daily totals only (how many demo compiles, how many failed or were refused), without any address or document.</td>
+        <td>To let you try typewrit before signing up, and to keep the demo from being overloaded or abused.</td>
+        <td>The document: seconds. The address: up to an hour, in memory only. The daily totals: kept, they contain no personal data.</td>
+      </tr>
+      <tr>
         <td><strong>Visit statistics.</strong> Which page was opened (for example the home page, never a project address), the referring site, country, browser, operating system and device type. Collected by Umami, a self-hosted tool, without cookies and without any id for you. We respect your browser's Do Not Track setting.</td>
         <td>To see how people find typewrit and whether the landing page works.</td>
         <td>As long as the statistics are useful; they aren't linked to your account.</td>
@@ -64,6 +74,7 @@
       <tr><td><code>typewrit_login</code>, <code>typewrit-just-in</code></td><td>Make the login round trip work and play the welcome animation once.</td><td>10 minutes, 1 minute</td></tr>
       <tr><td><code>typewrit-theme</code></td><td>Remembers light or dark.</td><td>1 year</td></tr>
       <tr><td><code>typewrit-member</code></td><td>Remembers that this browser has an account, so the home page opens straight away.</td><td>1 year</td></tr>
+      <tr><td>Session storage in your browser (this tab only)</td><td>If you log in from the demo, it carries your demo document through the login so it can become your first project. It is removed as soon as it's used, and when you close the tab.</td><td>Until the login finishes or the tab closes</td></tr>
       <tr><td>Local storage in your browser</td><td>Editor preferences (text size, panel sizes, last open file). They never leave your device.</td><td>Until you clear them</td></tr>
     </tbody>
   </table>
