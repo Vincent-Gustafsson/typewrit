@@ -26,11 +26,17 @@
   const joined = $derived(sum(days, (d) => d.new_users));
   const compiles = $derived(sum(days, (d) => d.compiles));
   const failed = $derived(sum(days, (d) => d.compiles_failed));
+  // The guest demo's LaTeX compiles (days without one have no row)
+  const demoNow = $derived(overview.demo.filter((d) => days.some((x) => x.day === d.day)));
+  const demoBefore = $derived(overview.demo.filter((d) => before.some((x) => x.day === d.day)));
+  const demoSum = (list: typeof demoNow, k: 'compiles' | 'limited') => list.reduce((t, d) => t + d[k], 0);
   const metrics = $derived([
     { label: 'Daily active users', value: dau == null ? '–' : (Math.round(dau * 10) / 10).toString(), delta: change(dau, mean(before, (d) => d.active_users)), good: true, sub: `${overview.today.active} today` },
     { label: 'New users', value: String(joined), delta: change(joined, sum(before, (d) => d.new_users)), good: true, sub: `${overview.today.users} in total` },
     { label: 'Compiles', value: String(compiles), delta: change(compiles, sum(before, (d) => d.compiles)), good: true, sub: `${overview.today.compiles} today` },
     { label: 'Failed compiles', value: String(failed), delta: change(failed, sum(before, (d) => d.compiles_failed)), good: false, sub: compiles ? `${Math.round((failed / compiles) * 100)}% of compiles` : '' },
+    { label: 'Demo compiles', value: String(demoSum(demoNow, 'compiles')), delta: change(demoSum(demoNow, 'compiles'), demoSum(demoBefore, 'compiles')), good: true,
+      sub: `${overview.today.demo} today · ${demoSum(demoNow, 'limited')} refused` },
   ]);
   const used = $derived(overview.storage ? overview.storage.files_bytes + overview.storage.database_bytes : null);
   const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });

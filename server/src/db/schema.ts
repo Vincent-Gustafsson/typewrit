@@ -218,3 +218,11 @@ export const dailyStats = pgTable("daily_stats", {
   volumeBytes: bigint("volume_bytes", { mode: "number" }),
   volumeFreeBytes: bigint("volume_free_bytes", { mode: "number" }),
 });
+
+// The guest demo's LaTeX compiles per day (METRICS_TIMEZONE): no addresses, no documents, kept forever
+export const demoStats = pgTable("demo_stats", {
+  day: date("day").primaryKey(),
+  compiles: integer("compiles").notNull().default(0),
+  failed: integer("failed").notNull().default(0),
+  limited: integer("limited").notNull().default(0), // refused by a limit
+});

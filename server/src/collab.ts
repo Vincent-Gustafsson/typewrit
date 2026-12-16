@@ -53,6 +53,14 @@ Writing reports can be fun. Start typing, and the preview follows.
 const SAMPLE_DIR = new URL("./samples/", import.meta.url);
 const SAMPLE_FILES: Record<ProjectType, string[]> = { latex: ["main.tex", "refs.bib"], typst: ["main.typ", "refs.bib"], markdown: ["main.md"] };
 
+/** Stores text files (a guest's demo document) as a new project's document */
+export async function storeFiles(projectId: string, texts: Record<string, string>) {
+  const doc = new Y.Doc();
+  const files = doc.getMap<Y.Text>("files");
+  for (const [path, text] of Object.entries(texts)) files.set(path, new Y.Text(text));
+  await db.insert(documents).values({ projectId, state: Y.encodeStateAsUpdate(doc) });
+}
+
 /** Stores the sample report as a new project's document */
 export async function storeSample(projectId: string, type: ProjectType) {
   const doc = new Y.Doc();

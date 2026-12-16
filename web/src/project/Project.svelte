@@ -13,6 +13,7 @@
   import { reportError } from '../lib/report';
   import { colorOf, hexOf, initialsOf, type Presence } from '../lib/people';
   import { downloadZip } from '../lib/download';
+  import { downloadTexts } from '../lib/zip';
   import { ContextMenu, ContextMenuOption, ContextMenuDivider, ContextMenuRadioGroup } from 'carbon-components-svelte';
   import ArrowLeft from 'carbon-icons-svelte/lib/ArrowLeft.svelte';
   import ArrowsHorizontal from 'carbon-icons-svelte/lib/ArrowsHorizontal.svelte';
@@ -41,7 +42,8 @@
   import Tips, { type Tip } from './Tips.svelte';
   import { kits, languageOf } from '../lib/kits';
   import { editorSettings, fontSizes } from '../lib/editor-settings';
-  import { api, apiBytes, json, type Project } from '../lib/api';
+  import { api, apiBytes, json, type Project, type ProjectType } from '../lib/api';
+  import { demoMain, demoProject, demoText, demoTypes } from '../lib/demo';
 
   export let id: string;
   export let theme: string;
@@ -49,10 +51,24 @@
   export let onproject: (p: Project | undefined) => void = () => {};
   export let showTips = false; // the first time someone opens the editor
   export let ontipsdone: () => void = () => {};
+  // The guest demo (/try): the document lives in this tab only, no server project, collaboration or uploads
+  export let guest: ProjectType | undefined = undefined;
+  export let ontype: (t: ProjectType) => void = () => {};
+  export let ondirty: () => void = () => {};
+  export let locked = false; // the demo's limits are used up: read-only
+  export let onlogin: () => void = () => {};
+  export let oncompile: () => void = () => {}; // one LaTeX compile of the demo is done
+  /** The demo's text files, to carry over at login or download */
+  export function snapshot() {
+    const texts: Record<string, string> = {};
+    for (const [path, e] of files?.entries() ?? []) if (e instanceof Y.Text) texts[path] = e.toString();
+    return { type: guest!, files: texts };
+  }
 
-  let project: Project | undefined;
+  let project: Project | undefined = guest ? demoProject(guest) : undefined;
   let notFound = false;
   function loadProject() {
+    if (guest) return;
     api<Project>(`/projects/${id}`)
       .then((p) => {
         project = p;
@@ -61,22 +77,41 @@
       })
       .catch(() => (notFound = true));
   }
-  loadProject();
+  if (guest) {
+    onproject(project);
+    document.title = 'Try the editor · typewrit';
+  } else loadProject();
   onDestroy(() => {
     onproject(undefined);
     document.title = 'typewrit · Writing reports can be fun';
   });
 
-  let status: WebSocketStatus = WebSocketStatus.Connecting;
-  let synced = false;
-  const provider = new HocuspocusProvider({
-    url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/collab`,
-    name: id,
-    onStatus: (e) => (status = e.status),
-    onSynced: () => (synced = true),
-    onAuthenticationFailed: () => (notFound = true),
-    onStateless: ({ payload }) => onMessage(JSON.parse(payload)),
-  });
+  let status: WebSocketStatus = guest ? WebSocketStatus.Connected : WebSocketStatus.Connecting;
+  let synced = !!guest;
+  // A guest has no server: the same shape as the provider, over a plain Yjs document
+  const provider = guest
+    ? seedGuest(guest)
+    : new HocuspocusProvider({
+        url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/collab`,
+        name: id,
+        onStatus: (e) => (status = e.status),
+        onSynced: () => (synced = true),
+        onAuthenticationFailed: () => (notFound = true),
+        onStateless: ({ payload }) => onMessage(JSON.parse(payload)),
+      });
+  function seedGuest(type: ProjectType) {
+    const document = new Y.Doc();
+    const map = document.getMap('files');
+    map.set(demoMain[type], new Y.Text(demoText[type]));
+    let dirty = false;
+    map.observeDeep(() => {
+      if (!dirty) ondirty();
+      dirty = true;
+    });
+    return {
+      document, awareness: null, destroy() {}, setAwarenessField() {}, sendStateless() {},
+    } as unknown as HocuspocusProvider;
+  }
   onDestroy(() => provider.destroy());
   // Who's here (Hocuspocus awareness): name, colour and open file
   provider.setAwarenessField('user', { id: user.id, name: user.name, color: hexOf(user.id) });
@@ -132,7 +167,7 @@
 
   let shareOpen = false;
   let share: ShareDialog;
-  $: viewOnly = project?.role === 'viewer';
+  $: viewOnly = project?.role === 'viewer' || (!!guest && locked);
 
   // Moves an element into the app header's slot for page tools (App.svelte), and out again
   function toHeader(node: HTMLElement) {
@@ -191,7 +226,47 @@
   }
   onDestroy(() => pdfUrl && URL.revokeObjectURL(pdfUrl));
 
-  const recompile = () => provider.sendStateless(JSON.stringify({ type: 'compile' }));
+  const recompile = () => (guest ? guestCompile() : provider.sendStateless(JSON.stringify({ type: 'compile' })));
+
+  // The demo's LaTeX: only main.tex goes to the server (and nothing is kept there). It compiles when the demo opens and on Recompile /
+  // Ctrl+S, not after every edit: a guest has few compiles.
+  let stale = false; // edited since the last compile
+  let guestStarted = false;
+  async function guestCompile() {
+    const main = files?.get(project?.mainFile ?? '');
+    if (compiling || locked || !(main instanceof Y.Text)) return;
+    compiling = true;
+    started = performance.now();
+    stale = false;
+    try {
+      const res = await fetch('/api/demo/compile', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: main.toString() });
+      took = (performance.now() - started) / 1000;
+      shown++;
+      errorClosed = false;
+      if (res.ok) {
+        showPdf(new Uint8Array(await res.arrayBuffer()));
+        errors = [];
+        log = '';
+      } else {
+        const body = (await res.json().catch(() => ({}))) as { log?: string; error?: string };
+        log = body.log ?? body.error ?? 'The demo could not compile this.';
+        errors = body.log ? parseLog(log) : [];
+        if (!errors.length) errors = [{ msg: body.error ?? log.slice(0, 200), file: '' }];
+      }
+    } catch {
+      shown++;
+      log = 'Could not reach the server.';
+      errors = [{ msg: log, file: '' }];
+    } finally {
+      compiling = false;
+      oncompile();
+    }
+  }
+  $: if (guest === 'latex' && files && !guestStarted) {
+    guestStarted = true;
+    files.observeDeep(() => (stale = true));
+    guestCompile();
+  }
   // Errors belong to the file the log names; the old "! message" form names none: the main file
   const fileOf = (e: LatexError) => e.file ?? project?.mainFile ?? undefined;
   $: fileErrors = errors.filter((e) => fileOf(e) === current);
@@ -275,7 +350,7 @@
   let thumbTimer: ReturnType<typeof setTimeout> | undefined;
   let renders = 0;
   function queueThumbnail(source: string) {
-    if (viewOnly || !project) return;
+    if (viewOnly || !project || guest) return;
     const first = ++renders === 1;
     if (first && project.thumbAt) return;
     thumbSource = source;
@@ -310,13 +385,13 @@
   }
   async function sendExcerpt() {
     clearTimeout(excerptTimer);
-    if (!files || viewOnly || !project) return;
+    if (!files || viewOnly || !project || guest) return;
     const text = mdExcerpt();
     if (text === (excerptSent ?? '')) return;
     excerptSent = text;
     try { await api(`/projects/${id}/excerpt`, json('PUT', { text })); } catch { /* the card keeps the last one */ }
   }
-  $: if (markdown && files && project && !viewOnly && !excerptWatching) {
+  $: if (markdown && files && project && !viewOnly && !guest && !excerptWatching) {
     excerptWatching = true;
     excerptSent = project.excerpt;
     excerptTimer = setTimeout(sendExcerpt, 1500);
@@ -414,7 +489,7 @@
     if (project?.mainFile === from) setMain(to);
   }
   async function setMain(path: string) {
-    project = await api<Project>(`/projects/${id}`, json('PATCH', { mainFile: path }));
+    project = guest ? { ...project!, mainFile: path } : await api<Project>(`/projects/${id}`, json('PATCH', { mainFile: path }));
     if (project.type === 'latex') recompile();
     if (project.type === 'typst') typstCompile();
   }
@@ -563,6 +638,17 @@
 <!-- Moved into the app header -->
 {#if project && !notFound}
   <div class="header-tools" use:toHeader>
+    {#if guest}
+      <div class="types" role="group" aria-label="Document type">
+        {#each demoTypes as t (t.type)}
+          <button type="button" class:on={t.type === guest} aria-pressed={t.type === guest} on:click={() => t.type !== guest && ontype(t.type)}>{t.label}</button>
+        {/each}
+      </div>
+      <span class="demo-note" title="Nothing is saved: download your work or log in to keep it">Demo · not saved</span>
+      <HeaderGlobalAction iconDescription="Download project (.zip)" tooltipAlignment="end" icon={DocumentDownload}
+        on:click={() => { const s = snapshot(); downloadTexts(s.files, 'typewrit-demo'); }} />
+      <button type="button" class="login-btn" on:click={onlogin}>Log in to keep it</button>
+    {:else}
     {#if people.length}
       <UserAvatarGroup size="sm" max={4}>
         {#each people as p (p.id)}
@@ -576,9 +662,12 @@
     <HeaderGlobalAction iconDescription="Download project (.zip)" tooltipAlignment="end" icon={DocumentDownload}
       on:click={() => project && downloadZip(id, project.name)} />
     <HeaderGlobalAction iconDescription="Share" tooltipAlignment="end" icon={Share} on:click={() => (shareOpen = true)} />
+    {/if}
   </div>
-  <ShareDialog bind:this={share} bind:open={shareOpen} projectId={id} projectName={project.name} me={user}
-    role={project.role} {online} onleft={() => goto('/')} />
+  {#if !guest}
+    <ShareDialog bind:this={share} bind:open={shareOpen} projectId={id} projectName={project.name} me={user}
+      role={project.role} {online} onleft={() => goto('/')} />
+  {/if}
 {/if}
 
 {#if notFound}
@@ -635,6 +724,7 @@
     {#if latex || typst}
       <div class="pane-bar">
         <span class="label">PDF</span>
+        {#if guest && latex && stale && !compiling}<span class="label stale">Press Recompile (Ctrl+S) to update</span>{/if}
         <div class="tools">
           {#if hasPages}
             <Button kind="ghost" size="field" iconOnly icon={ZoomOut} iconDescription="Zoom out" tooltipPosition="bottom" on:click={() => viewer.zoomBy(1 / 1.2)} />
@@ -719,7 +809,7 @@
   <aside slot="start" class="files">
     {#if files && project}
       <FileTree projectId={id} {files} {current} mainFile={project.mainFile} type={project.type} collapsed={treeCollapsed}
-          {present} readonly={viewOnly}
+          {present} readonly={viewOnly} guest={!!guest}
         onopen={openFile} onmain={setMain} onrenamed={renamed}
         oncollapse={() => (treeCollapsed = true)} onexpand={() => (treeCollapsed = false)} />
     {/if}
@@ -743,6 +833,20 @@
   .header-tools :global(.bx--user-avatar-group) { padding: 0 4px; }
   .person { padding: 0; border: 0; background: none; cursor: pointer; display: inline-flex; }
   .person:disabled { cursor: default; }
+  .types { display: flex; align-self: stretch; }
+  .types button {
+    all: unset; cursor: pointer; padding: 0 12px; display: flex; align-items: center; font-size: 14px; color: #c6c6c6;
+    box-shadow: inset 0 -2px 0 transparent;
+  }
+  .types button:hover { background: #333; color: #fff; }
+  .types button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  .types button.on { color: #fff; box-shadow: inset 0 -2px 0 var(--cds-interactive, #4589ff); }
+  .login-btn {
+    all: unset; cursor: pointer; margin: 0 8px; padding: 0 12px; height: 32px; display: flex; align-items: center; font-size: 14px; color: #fff; background: var(--cds-button-primary, #0f62fe);
+  }
+  .login-btn:hover { background: var(--cds-button-primary-hover, #0353e9); }
+  .login-btn:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+  .demo-note { margin: 0 12px; font-size: 12px; color: #c6c6c6; white-space: nowrap; }
   /* The name tag on another person's cursor (its colour is set per person, see cursorCss) */
   :global(.yRemoteSelectionHead::after) {
     position: absolute; top: -16px; left: -2px; padding: 0 4px; border-radius: 2px 2px 2px 0;
@@ -761,7 +865,7 @@
   .editor-pane, .preview-pane { background: var(--cds-layer-01); }
   .file { flex: 0 1 auto; max-width: 40%; min-width: 32px; }
   .fill { flex: 1; }
-  .offline { flex: none; margin: 0 8px; color: var(--cds-text-helper); }
+  .offline, .stale { flex: none; margin: 0 8px; color: var(--cds-text-helper); }
   .body { flex: 1; min-height: 0; position: relative; }
   .body.inverted :global(.page) { background: #000; }
   .body.inverted :global(.page > *) { filter: invert(1) hue-rotate(180deg); }

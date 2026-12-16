@@ -22,6 +22,7 @@
   import { takeGoodbye } from '../lib/auth';
   import Footer from '../Footer.svelte';
   import Providers from './Providers.svelte';
+  import { trackEvent } from '../lib/umami';
   import TypingExample from './TypingExample.svelte';
   import TwoCursors from './TwoCursors.svelte';
   import 'katex/dist/katex.min.css'; // Computer Modern for the typeset examples
@@ -55,7 +56,13 @@
       <h1>Writing reports can be <span class="gradient-text">fun.</span></h1>
       <div class="intro">
         <p class="pitch">An editor for reports and papers. Write LaTeX, Typst or Markdown in your browser, see the result as you type, and write it together with your co-authors.</p>
-        <div id="start"><Providers kind="tertiary" stacked page="c" /></div>
+        <div id="start">
+          <div class="try">
+            <Button kind="primary" href="/try" on:click={() => trackEvent('try-editor')}>Try the editor</Button>
+            <p>No account needed</p>
+          </div>
+          <Providers kind="tertiary" stacked page="c" />
+        </div>
         <p class="fine">Free, no password needed. <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
       </div>
     </section>
@@ -122,6 +129,9 @@
   .right { display: flex; align-items: center; gap: 4px; }
   .right :global(.bx--btn--ghost:not(.bx--btn--icon-only)) { color: var(--cds-text-primary); }
 
+  .try { max-width: 340px; margin-bottom: 12px; }
+  .try :global(.bx--btn) { max-width: none; width: 100%; }
+  .try p { margin-top: 6px; font-size: 12px; color: var(--cds-text-helper); }
   .hero {
     display: grid; grid-template-columns: 1.3fr 1fr; gap: 64px; align-items: center;
     padding: 104px 0 96px; border-bottom: 1px solid var(--cds-border-subtle-01);

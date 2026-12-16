@@ -26,6 +26,7 @@
   export let onexpand: () => void;
   export let collapsed = false;
   export let present: Record<string, string[]> = {}; // path -> colours of the others who have it open
+  export let guest = false; // the demo: text files only, no server to keep uploads
   export let readonly = false; // a viewer: browse and open only
 
   const mainExt = { latex: 'tex', typst: 'typ', markdown: 'md' }[type];
@@ -241,6 +242,8 @@
       try {
         if (textual.test(file.name)) {
           files.set(path, new Y.Text(await file.text()));
+        } else if (guest) {
+          error = `${file.name} can't be added in the demo: log in to upload images and other files`;
         } else {
           const { blob, size } = await api<{ blob: string; size: number }>(`/projects/${projectId}/blobs`, { method: 'POST', body: file });
           files.set(path, { blob, size });
