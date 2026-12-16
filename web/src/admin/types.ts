@@ -1,5 +1,5 @@
 export type Day = {
-  day: string; active_users: number | null; new_users: number; editors: number; sessions: number;
+  day: string; users_total: number | null; active_users: number | null; new_users: number; editors: number; sessions: number;
   compiles: number; compiles_failed: number; compile_ms_p50: number | null; compile_ms_p95: number | null;
 };
 
