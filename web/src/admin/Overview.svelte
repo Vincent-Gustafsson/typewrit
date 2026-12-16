@@ -209,8 +209,8 @@
   <div class="two">
     {@render list('Active this month, by country', 'Country', 'Users', countries(overview.countries))}
     {@render list('Sign-ups by country', 'Country', 'Users', countries(overview.signupCountries), 'all time')}
-    {@render list('Biggest projects', 'Project', 'Size', biggestProjects, overview.sampleDay ? `as of ${overview.sampleDay}` : '')}
-    {@render list('Biggest users', 'User', 'Size', biggestUsers, overview.sampleDay ? `as of ${overview.sampleDay}` : '')}
+    {@render list('Biggest projects', 'Project', 'Size', biggestProjects, overview.sampledAt ? `as of ${timeFmt.format(overview.sampledAt)}` : '')}
+    {@render list('Biggest users', 'User', 'Size', biggestUsers, overview.sampledAt ? `as of ${timeFmt.format(overview.sampledAt)}` : '')}
   </div>
 </div>
 
