@@ -249,7 +249,10 @@
           files.set(path, { blob, size });
         }
       } catch (e) {
-        error = (e as { status?: number }).status === 413 ? `${file.name} is too big (20 MB at most)` : `Couldn't upload ${file.name}`;
+        const status = (e as { status?: number }).status;
+        error = status === 413 ? `${file.name} is too big (20 MB at most)`
+          : status === 403 || status === 507 ? `Couldn't upload ${file.name}: ${(e as Error).message}` : `Couldn't upload ${file.name}`;
+        if (status === 403 || status === 507) break;
       }
     }
   }
