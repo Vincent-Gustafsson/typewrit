@@ -4,7 +4,7 @@ import { sql } from "./db/index.ts";
 import type { Identity, User } from "./auth.ts";
 import { closeConnections, onlineNow, onlineUsers } from "./collab.ts";
 import { deleteAccount } from "./account.ts";
-import { measureStorage, TZ } from "./metrics.ts";
+import { lastSampled, measureStorage, TZ } from "./metrics.ts";
 
 type Env = { Variables: { identity: Identity; user: User } };
 
@@ -73,7 +73,7 @@ adminApi.get("/overview", async (c) => {
     from (${latestSizes}) s join project_members m on m.project_id = s.project_id and m.role = 'owner' join users u on u.id = m.user_id
     group by u.id, u.name order by bytes desc limit 10`;
   const [{ sample_day }] = await sql`select to_char(max(day), 'YYYY-MM-DD') as sample_day from storage_samples`;
-  return c.json({ now: onlineNow(), sampleDay: sample_day, today, days, active, countries, signupCountries, demo, storage, storageDays, biggestProjects, biggestUsers });
+  return c.json({ now: onlineNow(), sampleDay: sample_day, sampledAt: lastSampled(), today, days, active, countries, signupCountries, demo, storage, storageDays, biggestProjects, biggestUsers });
 });
 
 adminApi.get("/users", async (c) => {
@@ -89,7 +89,7 @@ adminApi.get("/users", async (c) => {
     where u.name ilike ${like(c.req.query("q"))} or u.email ilike ${like(c.req.query("q"))} or u.id = ${c.req.query("q") ?? ""}
     order by u.last_active_at desc nulls last, u.created_at desc limit 200`;
   const online = onlineUsers();
-  return c.json(rows.map((r) => ({ ...r, online: online.has(r.id) })));
+  return c.json({ rows: rows.map((r) => ({ ...r, online: online.has(r.id) })), sampledAt: lastSampled() });
 });
 
 adminApi.post("/users/:id/block", async (c) => {
@@ -123,5 +123,5 @@ adminApi.get("/projects", async (c) => {
     left join (${latestSizes}) s on s.project_id = p.id
     where p.name ilike ${like(c.req.query("q"))} or u.name ilike ${like(c.req.query("q"))}
     order by p.updated_at desc limit 200`;
-  return c.json(rows);
+  return c.json({ rows, sampledAt: lastSampled() });
 });

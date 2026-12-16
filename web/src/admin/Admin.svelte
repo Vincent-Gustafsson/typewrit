@@ -37,17 +37,20 @@
   const timer = setInterval(() => selected === 0 && loadOverview(), 30_000);
   onDestroy(() => clearInterval(timer));
 
+  // The storage figures come from a sample taken every 10 minutes
+  let sampledAt: number | null = null;
+  const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
   let users: UserRow[] | undefined;
   let userQuery = '';
   let userTimer: ReturnType<typeof setTimeout>;
-  const loadUsers = () => api<UserRow[]>(`/admin/users?q=${encodeURIComponent(userQuery)}`).then((u) => (users = u), fail);
+  const loadUsers = () => api<{ rows: UserRow[]; sampledAt: number | null }>(`/admin/users?q=${encodeURIComponent(userQuery)}`).then((u) => ((users = u.rows), (sampledAt = u.sampledAt)), fail);
   $: if (selected === 1 && !users) loadUsers();
   function searchUsers() { clearTimeout(userTimer); userTimer = setTimeout(loadUsers, 250); }
 
   let projects: ProjectRow[] | undefined;
   let projectQuery = '';
   let projectTimer: ReturnType<typeof setTimeout>;
-  const loadProjects = () => api<ProjectRow[]>(`/admin/projects?q=${encodeURIComponent(projectQuery)}`).then((p) => (projects = p), fail);
+  const loadProjects = () => api<{ rows: ProjectRow[]; sampledAt: number | null }>(`/admin/projects?q=${encodeURIComponent(projectQuery)}`).then((p) => ((projects = p.rows), (sampledAt = p.sampledAt)), fail);
   $: if (selected === 2 && !projects) loadProjects();
   function searchProjects() { clearTimeout(projectTimer); projectTimer = setTimeout(loadProjects, 250); }
 
@@ -137,7 +140,7 @@
     {/if}
 
   {:else if selected === 1}
-    <div class="tools"><input class="search" type="search" placeholder="Search by name or email" aria-label="Search users" bind:value={userQuery} on:input={searchUsers} /></div>
+    <div class="tools"><input class="search" type="search" placeholder="Search by name or email" aria-label="Search users" bind:value={userQuery} on:input={searchUsers} />{#if sampledAt}<span class="asof">Storage as of {timeFmt.format(sampledAt)}</span>{/if}</div>
     <div class="card">
       {#if users}
         <div class="scroll">
@@ -186,7 +189,7 @@
     </div>
 
   {:else}
-    <div class="tools"><input class="search" type="search" placeholder="Search by project or owner" aria-label="Search projects" bind:value={projectQuery} on:input={searchProjects} /></div>
+    <div class="tools"><input class="search" type="search" placeholder="Search by project or owner" aria-label="Search projects" bind:value={projectQuery} on:input={searchProjects} />{#if sampledAt}<span class="asof">Size as of {timeFmt.format(sampledAt)}</span>{/if}</div>
     <div class="card">
       {#if projects}
         <div class="scroll">
@@ -255,6 +258,7 @@
 
   .tools { margin: 24px 0 16px; }
   .search { width: 100%; max-width: 360px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); font: inherit; font-size: 14px; }
+  .asof { margin-left: 12px; font-size: 12px; color: var(--muted); white-space: nowrap; }
   .search::placeholder { color: var(--muted); }
 
   .card { border: 1px solid var(--border); border-radius: 8px; background: var(--card); overflow: hidden; }

@@ -98,9 +98,28 @@ eventsApi.post("/", async (c) => {
   return c.body(null, 204);
 });
 
+// Each project's size is sampled every 10 minutes (the admin's Users and Projects tabs and biggest lists read the latest sample)
+const SAMPLE_EVERY = 10 * 60 * 1000;
+let sampling = false;
+let sampledAt: number | null = null;
+export const lastSampled = () => sampledAt;
+async function runSample() {
+  if (sampling) return;
+  sampling = true;
+  try {
+    await sampleStorage();
+    sampledAt = Date.now();
+  } catch (e) {
+    log.error("storage sample", errorFields(e));
+  } finally {
+    sampling = false;
+  }
+}
+
 // Runs at startup and hourly; each step only does what's missing
 let running = false;
 export function startJobs(more: (() => Promise<unknown>)[] = []) {
+  setInterval(runSample, SAMPLE_EVERY).unref();
   const tick = () => {
     if (running) return;
     running = true;
@@ -117,7 +136,7 @@ async function jobs() {
   salts.clear();
   await sql`delete from metric_salts where ends_at <= now()`;
   await removeOrphanBlobs();
-  await sampleStorage();
+  await runSample();
   const days = await sql`
     select to_char(d, 'YYYY-MM-DD') as day
     from generate_series((select min(created_at) at time zone ${TZ} from users)::date, (now() at time zone ${TZ})::date - 1, interval '1 day') d
@@ -196,11 +215,9 @@ export async function measureStorage(fresh = false) {
   return measured;
 }
 
-// Once a day: each project's size, and the totals against the volume
+// Each project's size (today's row is overwritten every time), and once a day the totals against the volume
 async function sampleStorage() {
   const day = today();
-  const [done] = await sql`select 1 from daily_stats where day = ${day} and database_bytes is not null`;
-  if (done) return;
   for (const { id } of await sql`select id from projects`) {
     const [doc] = await sql`select state from documents where project_id = ${id}`;
     let files = 0;
@@ -216,6 +233,8 @@ async function sampleStorage() {
       on conflict (day, project_id) do update set document_bytes = excluded.document_bytes, blob_bytes = excluded.blob_bytes,
         disk_bytes = excluded.disk_bytes, files = excluded.files`;
   }
+  const [done] = await sql`select 1 from daily_stats where day = ${day} and database_bytes is not null`;
+  if (done) return;
   const m = await measureStorage(true);
   await sql`insert into daily_stats (day, database_bytes, files_bytes, volume_bytes, volume_free_bytes)
     values (${day}, ${m.databaseBytes}, ${m.filesBytes}, ${m.volumeBytes}, ${m.volumeFreeBytes})

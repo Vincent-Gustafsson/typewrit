@@ -14,6 +14,7 @@ export type Overview = {
   demo: { day: string; compiles: number; failed: number; limited: number }[];
   storageDays:{ day: string; database_bytes: number; files_bytes: number }[];
   sampleDay: string | null;
+  sampledAt: number | null;
   biggestProjects: { id: string; name: string; owner: string | null; bytes: number; files: number }[];
   biggestUsers: { id: string; name: string; bytes: number; projects: number }[];
 };
