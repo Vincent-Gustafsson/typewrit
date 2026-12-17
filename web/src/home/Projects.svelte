@@ -165,7 +165,7 @@
       <div class="toolbar" class:drop={!welcome}>
         <div class="search"><Search size="lg" placeholder="Search projects" labelText="Search projects" bind:value={query} /></div>
         <div class="buttons">
-          <Button class="btn-blue-outline" icon={Catalog} on:click={() => (libraryOpen = true)}>Templates</Button>
+          <Button class="btn-outline" icon={Catalog} on:click={() => (libraryOpen = true)}>Templates</Button>
           <Button class="btn-blue" icon={Add} on:click={() => start('create')}>New project</Button>
         </div>
       </div>
@@ -210,7 +210,7 @@
           <p>Create your first project and we'll start you off with a sample report. Or ask someone to share one with you.</p>
           <div class="buttons center">
             <Button class="btn-blue" icon={Add} on:click={() => start('create')}>Create your first project</Button>
-            <Button class="btn-blue-outline" icon={Catalog} on:click={() => (libraryOpen = true)}>Browse templates</Button>
+            <Button class="btn-outline" icon={Catalog} on:click={() => (libraryOpen = true)}>Browse templates</Button>
           </div>
         </div>
       {:else}
