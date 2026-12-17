@@ -165,7 +165,7 @@
       <div class="toolbar" class:drop={!welcome}>
         <div class="search"><Search size="lg" placeholder="Search projects" labelText="Search projects" bind:value={query} /></div>
         <div class="buttons">
-          <Button class="btn-blue-outline" icon={Catalog} on:click={() => (libraryOpen = true)}>Templates</Button>
+          <Button class="btn-outline" icon={Catalog} on:click={() => (libraryOpen = true)}>Templates</Button>
           <Button class="btn-blue" icon={Add} on:click={() => start('create')}>New project</Button>
         </div>
       </div>
@@ -210,7 +210,7 @@
           <p>Create your first project and we'll start you off with a sample report. Or ask someone to share one with you.</p>
           <div class="buttons center">
             <Button class="btn-blue" icon={Add} on:click={() => start('create')}>Create your first project</Button>
-            <Button class="btn-blue-outline" icon={Catalog} on:click={() => (libraryOpen = true)}>Browse templates</Button>
+            <Button class="btn-outline" icon={Catalog} on:click={() => (libraryOpen = true)}>Browse templates</Button>
           </div>
         </div>
       {:else}
@@ -367,7 +367,7 @@
 
   .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)); gap: 24px 20px; }
   .card { display: flex; flex-direction: column; background: var(--cds-background); box-shadow: var(--surface-shadow); transition: box-shadow .15s; }
-  .card:hover, .card:focus-within { box-shadow: 0 0 0 2px var(--cds-focus), var(--surface-shadow); }
+  .card:hover, .card:focus-within { box-shadow: 0 0 0 2px var(--card-ring), var(--surface-shadow); }
   .preview { display: block; border-bottom: 1px solid var(--cds-border-subtle-01); background: #fff; }
   .meta { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0 12px 12px; }
   .meta :global(.type-icon) { margin-top: 2px; }
