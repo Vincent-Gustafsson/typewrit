@@ -801,7 +801,7 @@
 {#if tipsOpen}<Tips {tips} ondone={tipsDone} />{/if}
 
 {#if namePrompt && project && !loadingScreen}
-  <Modal open class="name-project" modalHeading="Name your project" primaryButtonText="Start writing" primaryButtonDisabled={!newName.trim() || naming}
+  <Modal open size="sm" class="name-project" modalHeading="Name your project" primaryButtonText="Start writing" primaryButtonDisabled={!newName.trim() || naming}
     preventCloseOnClickOutside selectorPrimaryFocus="#new-project-name" on:close={(e) => e.preventDefault()} on:submit={nameProject}>
     <form on:submit|preventDefault={nameProject}>
       <TextInput id="new-project-name" size="xl" labelText="Name" placeholder={project.name} helperText="This is your own copy of “{project.name}”. Pick a name for it." bind:value={newName} maxlength={100} />

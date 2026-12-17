@@ -101,7 +101,7 @@
           <Button kind="ghost" size="small" icon={LinkIcon} on:click={() => saveTemplate(true)}>Create template link</Button>
         {/if}
       </div>
-      {#if template}<p class="hint">Snapshot from {new Date(template.updatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</p>{/if}
+      {#if template}<p class="hint">Snapshot from {new Date(template.updatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · used {template.uses} {template.uses === 1 ? 'time' : 'times'}</p>{/if}
     </section>
   {/if}
   {#if error}<InlineNotification kind="error" lowContrast title="" subtitle={error} on:close={() => (error = '')} />{/if}

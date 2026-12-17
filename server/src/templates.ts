@@ -13,7 +13,7 @@ import { roleIn } from "./projects.ts";
 import { diskLow, fullMessage, MAX_PROJECTS, projectsMessage, QUOTA, quotaMessage, storageUsed } from "./storage.ts";
 
 type Env = { Variables: { identity: Identity; user: User } };
-const info = { token: templates.token, updatedAt: templates.updatedAt };
+const info = { token: templates.token, updatedAt: templates.updatedAt, uses: templates.uses };
 
 // A frozen copy of the project's files: a new Yjs document (text copied, uploads by hash) and the uploads' bytes
 async function snapshot(projectId: string) {
@@ -107,5 +107,6 @@ export const templatesApi = new Hono<Env>().post("/:token/use", async (c) => {
     await rm(projectDir(id), { recursive: true, force: true });
     throw e;
   }
+  await db.update(templates).set({ uses: sql`${templates.uses} + 1` }).where(eq(templates.projectId, t.projectId));
   return c.json({ projectId: id });
 });
