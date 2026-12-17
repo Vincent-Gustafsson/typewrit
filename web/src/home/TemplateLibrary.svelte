@@ -100,7 +100,7 @@
             </div>
           </div>
           <div class="actions">
-            <Button class="btn-blue use" size="small" disabled={!!busy} on:click={() => use(t)}>{busy === t.token ? 'Making your copy…' : 'Use template'}</Button>
+            <Button class="btn-blue use" size="small" disabled={!!busy} on:click={() => use(t)}>{busy === t.token ? 'Opening…' : 'Use'}</Button>
             <Button kind="ghost" size="small" class="report" disabled={!!busy} on:click={() => ((reporting = t), (reason = ''))}>Report</Button>
           </div>
         </li>
@@ -140,7 +140,8 @@
   .actions :global(.report) { flex: none; padding-right: 16px; }
   /* A centred dialog with margins, not the whole window; no empty strip on the right (Carbon reserves 20% there) */
   :global(.library .bx--modal-container) { width: min(1056px, calc(100vw - 48px)); max-width: none; height: auto; max-height: calc(100vh - 96px); }
-  :global(.library .bx--modal-content) { padding-right: 1rem; margin-bottom: 0; }
+  /* min-height 0: the grid row may shrink below its content, so the content scrolls inside the dialog instead of running off the window */
+  :global(.library .bx--modal-content) { padding-right: 1rem; margin-bottom: 0; min-height: 0; overflow-y: auto; }
   /* The modal itself: a short rise and a slight grow, then the cards follow one after another */
   :global(.library .bx--modal-container) { animation: pop .3s cubic-bezier(.2, .8, .2, 1) backwards; }
   @keyframes pop { from { opacity: 0; transform: translateY(16px) scale(.98); } }
