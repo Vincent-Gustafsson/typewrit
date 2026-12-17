@@ -27,7 +27,7 @@
         <td>Until you delete your account.</td>
       </tr>
       <tr>
-        <td><strong>Your projects.</strong> Names, files and uploads, and who has access with which role. Also a small picture of the first page of each project, and for Markdown projects the first lines of the text, shown on your project list.</td>
+        <td><strong>Your projects.</strong> Names, files and uploads, and who has access with which role. Also a small picture of the first page of each project, and for Markdown projects the first lines of the text, shown on your project list. If you make a template link for a project, a copy of its files as they were then is kept until you turn the link off, and anyone with the link can read it.</td>
         <td>That is the service: storing, compiling and showing your work, and sharing it.</td>
         <td>Until you delete the project or your account.</td>
       </tr>

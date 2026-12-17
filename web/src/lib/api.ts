@@ -29,6 +29,7 @@ export type Me =
 export type Role = 'owner' | 'editor' | 'viewer';
 export type Member = { id: string; name: string; role: Role };
 export type Invite = { role: 'editor' | 'viewer'; token: string };
+export type Template = { token: string; updatedAt: string };
 export type ProjectType = 'latex' | 'typst' | 'markdown';
 export type Project = {
   id: string; name: string; type: ProjectType; engine: string | null; mainFile: string | null; thumbAt: string | null; excerpt: string | null; updatedAt: string;
