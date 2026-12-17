@@ -125,7 +125,6 @@
 {/snippet}
 
 <Modal open passiveModal size="lg" class="library" modalHeading="Templates" on:close={onclose}>
-  <p class="intro">Start from a template. You get your own copy to change as you like.</p>
   <div class="controls">
     <div class="search"><Search size="lg" placeholder="Search templates" labelText="Search templates" bind:value={query} /></div>
     <div class="pick"><Dropdown size="lg" hideLabel labelText="Type" items={types} bind:selectedId={type} /></div>
@@ -179,18 +178,20 @@
   .pick { flex: 0 0 180px; }
   .section { font-size: 14px; font-weight: 600; line-height: 18px; margin: 0 0 16px; }
   .sep { border: 0; border-top: 1px solid var(--cds-border-subtle-01); margin: 32px 0 24px; }
-  .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 20px 16px; padding-bottom: 8px; }
+  .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px 20px; padding-bottom: 8px; }
   .card { display: flex; flex-direction: column; background: var(--cds-background); box-shadow: var(--surface-shadow); transition: box-shadow .15s;
     animation: rise .4s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(120ms + var(--i) * 35ms); }
   .card:hover, .card:focus-within { box-shadow: 0 0 0 2px var(--cds-focus), var(--surface-shadow); }
+  /* Bigger cards, about three to a row; the top of the page is shown, cropped to a square */
   .preview { border-bottom: 1px solid var(--cds-border-subtle-01); background: #fff; }
-  .meta { display: flex; align-items: flex-start; gap: 8px; padding: 10px 0 2px 10px; }
+  .preview :global(.thumb) { aspect-ratio: 1; }
+  .meta { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0 4px 12px; }
   .meta :global(.type-icon) { margin-top: 2px; }
   .meta :global(.bx--overflow-menu) { width: 32px; height: 40px; flex: none; }
   .info { flex: 1; min-width: 0; }
   .name { display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   .sub { display: block; margin-top: 2px; font-size: 12px; color: var(--cds-text-helper); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .actions { display: flex; padding: 6px 10px 10px; }
+  .actions { display: flex; padding: 8px 12px 12px; }
   /* Carbon buttons keep room for an icon on the right; here the label fills the button */
   .actions :global(.use) { flex: 1; min-width: 0; max-width: none; padding-right: 16px; justify-content: center; }
   /* A centred dialog with margins, not the whole window; no empty strip on the right (Carbon reserves 20% there) */
