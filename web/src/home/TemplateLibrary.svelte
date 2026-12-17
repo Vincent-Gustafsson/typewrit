@@ -85,6 +85,7 @@
     try {
       await navigator.clipboard.writeText(`${location.origin}/t/${t.token}`);
       note = 'Link copied';
+      setTimeout(() => (note = ''), 4000);
     } catch {
       error = "Couldn't copy the link.";
     }
@@ -115,6 +116,7 @@
       reporting = undefined;
       reason = '';
       note = "Thanks, we'll take a look.";
+      setTimeout(() => (note = ''), 4000);
     } catch (e) {
       error = (e as Error).message;
     }
@@ -177,8 +179,6 @@
     <div class="pick"><Dropdown size="lg" hideLabel labelText="Sort" items={sorts} bind:selectedId={sort} /></div>
   </div>
 
-  {#if error}<InlineNotification kind="error" lowContrast title="Didn't work" subtitle={error} on:close={() => (error = '')} />{/if}
-  {#if note}<InlineNotification kind="success" lowContrast title={note} on:close={() => (note = '')} />{/if}
 
   {#if !mine && !library}
     {@render ghosts()}
@@ -200,6 +200,10 @@
       <ul class="cards" class:still={libStill}>{#each library as t, i (t.token)}{@render card(t, false, i)}{/each}</ul>
     {/if}
   {/if}
+  <div class="toasts">
+    {#if error}<InlineNotification kind="error" lowContrast title="Didn't work" subtitle={error} on:close={() => (error = '')} />{/if}
+    {#if note}<InlineNotification kind="success" lowContrast title={note} on:close={() => (note = '')} />{/if}
+  </div>
 </Modal>
 
 {#if confirming}
@@ -226,6 +230,9 @@
 {/if}
 
 <style>
+  /* Notices float at the bottom of the scrolling list instead of pushing the cards down */
+  .toasts { position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  .toasts :global(.bx--inline-notification) { pointer-events: auto; max-width: none; margin: 0; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); }
   .intro { margin-bottom: 16px; color: var(--cds-text-secondary); }
   .intro.small { margin: 8px 0 0; font-size: 12px; }
   .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
