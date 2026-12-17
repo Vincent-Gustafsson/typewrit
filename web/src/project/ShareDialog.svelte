@@ -68,7 +68,7 @@
   {#if owner}
     <section class="links">
       <h3>Invite links</h3>
-      <p class="hint">Anyone with a link can join after logging in. Send it to the people you write with.</p>
+      <p class="hint">Anyone with a link can join after logging in. Send it to the people you write with. New link makes the old one stop working.</p>
       {#each linkRoles as r}
         {@const invite = invites.find((i) => i.role === r)}
         <div class="link-row">
@@ -76,7 +76,7 @@
           {#if invite}
             <div class="copy"><CopyInput hideLabel labelText="{roleNames[r]} link" value={url(invite)} size="sm" feedback="Link copied" iconDescription="Copy link" /></div>
             <OverflowMenu flipped size="sm" iconDescription="More">
-              <OverflowMenuItem text="New link (the old one stops working)" on:click={() => makeLink(r, true)} />
+              <OverflowMenuItem text="New link" on:click={() => makeLink(r, true)} />
               <OverflowMenuItem text="Turn off" on:click={() => turnOff(r)} />
             </OverflowMenu>
           {:else}
@@ -88,12 +88,12 @@
     </section>
     <section class="links">
       <h3>Template link</h3>
-      <p class="hint">Anyone with the link gets their own copy of the project as it is now (anyone with the link can read it). Later changes don't show up until you update the template.</p>
+      <p class="hint">Anyone with the link gets their own copy of the project as it is now (anyone with the link can read it). Later changes don't show up until you choose Update template, which keeps the link.</p>
       <div class="link-row">
         {#if template}
           <div class="copy"><CopyInput hideLabel labelText="Template link" value={templateUrl(template)} size="sm" feedback="Link copied" iconDescription="Copy link" /></div>
           <OverflowMenu flipped size="sm" iconDescription="More">
-            <OverflowMenuItem text="Update to the project as it is now" on:click={() => saveTemplate(false)} />
+            <OverflowMenuItem text="Update template" on:click={() => saveTemplate(false)} />
             <OverflowMenuItem text="Turn off" on:click={turnOffTemplate} />
           </OverflowMenu>
         {:else}
