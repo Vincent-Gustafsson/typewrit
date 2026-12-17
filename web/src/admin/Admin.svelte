@@ -22,7 +22,7 @@
     bytes: number | null; files: number | null; compiles: number; failed: number; last_failure: number | null;
   };
 
-  const tabs = ['overview', 'users', 'projects'];
+  const tabs = ['overview', 'users', 'projects', 'templates'];
   let selected = Math.max(0, tabs.indexOf(location.hash.slice(1)));
   let mounted = false;
   onMount(() => (mounted = true));
@@ -53,6 +53,17 @@
   const loadProjects = () => api<{ rows: ProjectRow[]; sampledAt: number | null }>(`/admin/projects?q=${encodeURIComponent(projectQuery)}`).then((p) => ((projects = p.rows), (sampledAt = p.sampledAt)), fail);
   $: if (selected === 2 && !projects) loadProjects();
   function searchProjects() { clearTimeout(projectTimer); projectTimer = setTimeout(loadProjects, 250); }
+
+  type TemplateRow = { id: string; name: string; type: string; listing: string; updated_at: number; owner: string; uses: number; reports: { reason: string; at: number }[] };
+  let templates: TemplateRow[] | undefined;
+  const loadTemplates = () => api<{ rows: TemplateRow[] }>('/admin/templates').then((t) => (templates = t.rows), fail);
+  $: if (selected === 3 && !templates) loadTemplates();
+  async function templateAction(t: TemplateRow, what: 'unlist' | 'dismiss') {
+    try {
+      await api(`/admin/templates/${t.id}/${what}`, { method: 'POST' });
+      await loadTemplates();
+    } catch (e) { fail(e); }
+  }
 
   async function block(u: UserRow, blocked: boolean) {
     try {
@@ -127,7 +138,7 @@
   {/if}
 
   <div class="tabs" role="tablist" aria-label="Admin">
-    {#each ['Overview', 'Users', 'Projects'] as label, i}
+    {#each ['Overview', 'Users', 'Projects', 'Templates'] as label, i}
       <button role="tab" aria-selected={selected === i} class:on={selected === i} on:click={() => (selected = i)}>{label}</button>
     {/each}
   </div>
@@ -188,7 +199,7 @@
       {/if}
     </div>
 
-  {:else}
+  {:else if selected === 2}
     <div class="tools"><input class="search" type="search" placeholder="Search by project or owner" aria-label="Search projects" bind:value={projectQuery} on:input={searchProjects} />{#if sampledAt}<span class="asof">Size as of {timeFmt.format(sampledAt)}</span>{/if}</div>
     <div class="card">
       {#if projects}
@@ -217,6 +228,38 @@
           </table>
         </div>
         {#if !projects.length}<p class="empty">Nothing matches.</p>{/if}
+      {:else if !error}
+        <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+      {/if}
+    </div>
+  {:else}
+    <div class="card" style="margin-top: 24px">
+      {#if templates}
+        <div class="scroll">
+          <table>
+            <thead><tr><th><span class="th">Template</span></th><th><span class="th">Owner</span></th><th><span class="th">Listed</span></th><th><span class="th">Uses</span></th><th><span class="th">Reports</span></th><th><span class="th">Updated</span></th><th class="act"><span class="sr">Actions</span></th></tr></thead>
+            <tbody>
+              {#each templates as t (t.id)}
+                <tr>
+                  <td><div class="name">{t.name}</div><div class="sub">{typeName[t.type] ?? t.type}</div></td>
+                  <td>{t.owner}</td>
+                  <td>{t.listing === 'named' ? 'With name' : 'Anonymous'}</td>
+                  <td>{t.uses}</td>
+                  <td>{#if t.reports.length}<span class="tag">{t.reports.length}</span>{:else}–{/if}</td>
+                  <td>{ago(t.updated_at)}</td>
+                  <td class="act acts">
+                    {#if t.reports.length}<button class="plain" on:click={() => templateAction(t, 'dismiss')}>Dismiss</button>{/if}
+                    <button class="plain danger" on:click={() => templateAction(t, 'unlist')}>Unlist</button>
+                  </td>
+                </tr>
+                {#each t.reports as r}
+                  <tr class="report"><td colspan="7"><span class="sub">{ago(r.at)} · {r.reason}</span></td></tr>
+                {/each}
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        {#if !templates.length}<p class="empty">Nothing is listed in the library.</p>{/if}
       {:else if !error}
         <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
       {/if}
@@ -278,6 +321,12 @@
   .empty { padding: 24px 16px; color: var(--muted); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
+  .th { display: block; padding: 14px 16px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .acts { width: auto; white-space: nowrap; }
+  .plain { padding: 6px 10px; border: 0; border-radius: 4px; background: none; font: inherit; font-size: 14px; color: var(--text); cursor: pointer; }
+  .plain:hover { background: var(--hover); }
+  .plain.danger { color: var(--red); }
+  tr.report td { padding: 0 16px 12px; border-top: 0; }
   .act { width: 56px; padding: 6px 8px; text-align: right; }
   .menu { position: relative; display: inline-block; }
   .dots { width: 36px; height: 36px; border: 0; border-radius: 6px; background: none; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; }
