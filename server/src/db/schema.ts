@@ -99,6 +99,7 @@ export const templates = pgTable("templates", {
   mainFile: text("main_file"),
   state: bytea("state").notNull(), // the Yjs document; uploads are in PROJECTS_DIR/.templates/<project id>/<sha256>
   bytes: bigint("bytes", { mode: "number" }).notNull(), // state + uploads: counted in the owner's quota
+  uses: integer("uses").notNull().default(0), // projects made from it (a plain count, nobody recorded)
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
