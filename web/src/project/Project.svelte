@@ -804,7 +804,7 @@
   <Modal open size="sm" class="name-project" modalHeading="Name your project" primaryButtonText="Start writing" primaryButtonDisabled={!newName.trim() || naming}
     preventCloseOnClickOutside selectorPrimaryFocus="#new-project-name" on:close={(e) => e.preventDefault()} on:submit={nameProject}>
     <form on:submit|preventDefault={nameProject}>
-      <TextInput id="new-project-name" size="xl" labelText="Name" placeholder={project.name} helperText="This is your own copy of “{project.name}”. Pick a name for it." bind:value={newName} maxlength={100} />
+      <TextInput id="new-project-name" labelText="Name" placeholder={project.name} helperText="This is your own copy of “{project.name}”. Pick a name for it." bind:value={newName} maxlength={100} />
       {#if nameError}<InlineNotification kind="error" lowContrast hideCloseButton title={nameError} />{/if}
     </form>
   </Modal>
@@ -937,6 +937,7 @@
     transition: opacity .15s, background-color .15s;
   }
   :global(.name-project .bx--modal-close) { display: none; }
+  :global(.name-project .bx--modal-container) { max-width: 440px; }
   .shell :global(.bx--splitter__separator:hover::before),
   .shell :global(.bx--splitter__separator:focus-visible::before) { opacity: 1; }
   .shell :global(.bx--splitter__separator--hover::before),
