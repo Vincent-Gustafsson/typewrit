@@ -2,7 +2,8 @@
   // Templates: yours first (Share, Template link), then what others listed in the library. One search and filter for both.
   // Using one makes a new project and opens it asking for a name.
   import { untrack } from 'svelte';
-  import { Modal, Search, Dropdown, InlineNotification, TextArea, OverflowMenu, OverflowMenuItem } from 'carbon-components-svelte';
+  import { Modal, Search, Dropdown, InlineNotification, TextArea } from 'carbon-components-svelte';
+  import OverflowMenuVertical from 'carbon-icons-svelte/lib/OverflowMenuVertical.svelte';
   import Thumb from './Thumb.svelte';
   import TypeIcon from '../lib/TypeIcon.svelte';
   import { api, json, type LibraryTemplate } from '../lib/api';
@@ -17,29 +18,40 @@
   let error = $state('');
   let note = $state('');
   let busy = $state('');
+  let menuFor = $state('');
 
   const types = [{ id: 'any', text: 'All types' }, { id: 'latex', text: 'LaTeX' }, { id: 'typst', text: 'Typst' }, { id: 'markdown', text: 'Markdown' }];
   const sorts = [{ id: 'uses', text: 'Most used' }, { id: 'new', text: 'Newest' }];
   const listings = { none: 'Link only', named: 'Listed', anonymous: 'Listed, anonymous' } as const;
   const listingTitles = { none: 'Only people with the link can find it', named: 'In the library, with your name', anonymous: 'In the library, without your name' } as const;
 
-  // Everything is fetched once (a handful of templates) and searched here, so typing never waits for the server
-  let all = $state<{ mine: LibraryTemplate[]; library: LibraryTemplate[] } | undefined>();
+  // Each half is fetched once and searched here, so typing never waits for the server; yours arrive first
+  let mineAll = $state<LibraryTemplate[] | undefined>();
+  let libAll = $state<LibraryTemplate[] | undefined>();
   $effect(() => {
     reload;
-    api<{ mine: LibraryTemplate[]; library: LibraryTemplate[] }>('/templates?sort=new').then(
-      (rows) => (all = rows),
-      (e) => ((error = (e as Error).message), (all ??= { mine: [], library: [] })),
-    );
+    const part = (scope: 'mine' | 'library') => api<{ mine: LibraryTemplate[]; library: LibraryTemplate[] }>(`/templates?sort=new&scope=${scope}`).then((r) => r[scope]);
+    part('mine').then((r) => (mineAll = r), (e) => ((error = (e as Error).message), (mineAll ??= [])));
+    part('library').then((r) => (libAll = r), (e) => ((error = (e as Error).message), (libAll ??= [])));
   });
 
-  // The cards appear once the dialog has finished opening, and only the first showing animates
+  // The cards appear once the dialog has finished opening; a section's first showing animates, later filtering doesn't
   let ready = $state(false);
-  let settled = $state(false);
+  let mineStill = $state(false);
+  let libStill = $state(false);
   $effect(() => {
-    const t1 = setTimeout(() => (ready = true), 260);
-    const t2 = setTimeout(() => (settled = true), 1100);
-    return () => (clearTimeout(t1), clearTimeout(t2));
+    const t = setTimeout(() => (ready = true), 260);
+    return () => clearTimeout(t);
+  });
+  $effect(() => {
+    if (!(ready && mineAll)) return;
+    const t = setTimeout(() => (mineStill = true), 1100);
+    return () => clearTimeout(t);
+  });
+  $effect(() => {
+    if (!(ready && libAll)) return;
+    const t = setTimeout(() => (libStill = true), 1100);
+    return () => clearTimeout(t);
   });
 
   function pick(list: LibraryTemplate[]) {
@@ -48,7 +60,8 @@
       .filter((t) => (type === 'any' || t.type === type) && (!q || t.name.toLowerCase().includes(q) || (t.author ?? '').toLowerCase().includes(q)))
       .sort((a, b) => (sort === 'uses' ? b.uses - a.uses : 0) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }
-  const data = $derived(ready && all ? { mine: pick(all.mine), library: pick(all.library) } : undefined);
+  const mine = $derived(ready && mineAll ? pick(mineAll) : undefined);
+  const library = $derived(ready && libAll ? pick(libAll) : undefined);
 
   let confirming = $state<{ t: LibraryTemplate; own: boolean } | undefined>();
   async function use(t: LibraryTemplate, own: boolean) {
@@ -109,8 +122,18 @@
   const filtered = $derived(query.trim() !== '' || type !== 'any');
 </script>
 
+{#snippet item(text: string, run: () => void, danger = false)}
+  <li class="bx--overflow-menu-options__option" class:bx--overflow-menu-options__option--danger={danger} role="none">
+    <button class="bx--overflow-menu-options__btn" role="menuitem" onclick={() => ((menuFor = ''), run())}><span class="bx--overflow-menu-options__option-content">{text}</span></button>
+  </li>
+{/snippet}
+
+{#snippet ghosts()}
+  <ul class="cards" aria-busy="true" aria-label="Loading templates">{#each Array(4) as _, i (i)}<li class="card ghost"><div class="paper"></div><div class="line"></div></li>{/each}</ul>
+{/snippet}
+
 {#snippet card(t: LibraryTemplate, own: boolean, i: number)}
-  <li class="card" class:still={settled} style:--i={Math.min(i, 12)}>
+  <li class="card" style:--i={Math.min(i, 12)}>
     <button class="preview" class:busy={busy === t.token} aria-label={`Use ${t.name}`} disabled={!!busy} onclick={() => (confirming = { t, own })}>
       <Thumb src={t.hasThumb ? `/api/templates/${t.token}/thumbnail?v=${Date.parse(t.updatedAt)}` : ''} excerpt={t.excerpt} />
       {#if own && t.listing}<span class="badge" title={listingTitles[t.listing]}>{listings[t.listing]}</span>{/if}
@@ -123,17 +146,27 @@
           {t.uses} {t.uses === 1 ? 'use' : 'uses'}{!own && t.author ? ` · by ${t.author}` : ''}
         </span>
       </div>
-      <OverflowMenu flipped portalMenu={false} size="sm" iconDescription="More" disabled={!!busy}>
-        {#if own}
-          <OverflowMenuItem text="Copy link" on:click={() => copyLink(t)} />
-          <OverflowMenuItem text="Delete template" danger on:click={() => (deleting = t)} />
-        {:else}
-          <OverflowMenuItem text="Report" danger on:click={() => ((reporting = t), (reason = ''))} />
+      <div class="more">
+        <button class="bx--overflow-menu bx--overflow-menu--sm" aria-label="More" aria-haspopup="menu" aria-expanded={menuFor === t.token} disabled={!!busy}
+          onclick={(e) => { e.stopPropagation(); menuFor = menuFor === t.token ? '' : t.token; }}>
+          <OverflowMenuVertical class="bx--overflow-menu__icon" />
+        </button>
+        {#if menuFor === t.token}
+          <ul class="bx--overflow-menu-options bx--overflow-menu--flip bx--overflow-menu-options--sm bx--overflow-menu-options--open" role="menu">
+            {#if own}
+              {@render item('Copy link', () => copyLink(t))}
+              {@render item('Delete template', () => (deleting = t), true)}
+            {:else}
+              {@render item('Report', () => ((reporting = t), (reason = '')), true)}
+            {/if}
+          </ul>
         {/if}
-      </OverflowMenu>
+      </div>
     </div>
   </li>
 {/snippet}
+
+<svelte:window onclick={() => (menuFor = '')} onkeydown={(e) => e.key === 'Escape' && menuFor && (menuFor = '')} />
 
 <Modal open passiveModal size="lg" class="library" modalHeading="Templates" on:close={onclose}>
   <div class="controls">
@@ -145,22 +178,24 @@
   {#if error}<InlineNotification kind="error" lowContrast title="Didn't work" subtitle={error} on:close={() => (error = '')} />{/if}
   {#if note}<InlineNotification kind="success" lowContrast title={note} on:close={() => (note = '')} />{/if}
 
-  {#if !data}
-    <ul class="cards" aria-busy="true" aria-label="Loading templates">{#each Array(8) as _, i (i)}<li class="card ghost" class:still={true}><div class="paper"></div><div class="line"></div></li>{/each}</ul>
-  {:else if !data.mine.length && !data.library.length}
+  {#if !mine && !library}
+    {@render ghosts()}
+  {:else if mine && library && !mine.length && !library.length}
     <div class="none">
       <h3>{filtered ? 'No template matches.' : 'No templates yet'}</h3>
       {#if !filtered}<p>Make one from any project: Share, Template link. Choose "In the library" to let others find it.</p>{/if}
     </div>
   {:else}
-    {#if data.mine.length}
+    {#if mine?.length}
       <h3 class="section">Your templates</h3>
-      <ul class="cards">{#each data.mine as t, i (t.token)}{@render card(t, true, i)}{/each}</ul>
+      <ul class="cards" class:still={mineStill}>{#each mine as t, i (t.token)}{@render card(t, true, i)}{/each}</ul>
     {/if}
-    {#if data.mine.length && data.library.length}<hr class="sep" />{/if}
-    {#if data.library.length}
-      {#if data.mine.length}<h3 class="section">Shared by others</h3>{/if}
-      <ul class="cards">{#each data.library as t, i (t.token)}{@render card(t, false, i)}{/each}</ul>
+    {#if mine?.length && (!library || library.length)}<hr class="sep" />{/if}
+    {#if mine?.length && (!library || library.length)}<h3 class="section">Shared by others</h3>{/if}
+    {#if !library}
+      {@render ghosts()}
+    {:else if library.length}
+      <ul class="cards" class:still={libStill}>{#each library as t, i (t.token)}{@render card(t, false, i)}{/each}</ul>
     {/if}
   {/if}
 </Modal>
@@ -211,6 +246,9 @@
   .meta :global(.bx--overflow-menu) { width: 32px; height: 40px; flex: none; }
   .info { flex: 1; min-width: 0; }
   .name { display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  /* Our own small menu (Carbon's flips upward near the window's bottom): always opens below the button */
+  .more { position: relative; }
+  .more :global(.bx--overflow-menu-options) { top: 100%; left: auto; right: 0; }
   .sub { display: block; margin-top: 2px; font-size: 12px; color: var(--cds-text-helper); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A centred dialog with margins, not the whole window; no empty strip on the right (Carbon reserves 20% there) */
   :global(.library .bx--modal-container) { width: min(1056px, calc(100vw - 48px)); max-width: none; height: calc(100vh - 96px); max-height: 760px; }
@@ -218,7 +256,7 @@
   :global(.library .bx--modal-content) { padding: 0 32px 24px; margin-bottom: 0; min-height: 0; overflow-y: auto; }
   :global(.library .bx--modal-header) { padding: 24px 32px 16px; }
   /* The dialog opens like every other (Carbon's own transition); the cards then follow one after another */
-  .card.still { animation: none; }
+  .cards.still .card, .ghost { animation: none; }
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
   @media (prefers-reduced-motion: reduce) { .card, .ghost .paper, .ghost .line { animation: none; } }
   /* Grey stand-ins for the cards while the list loads */
