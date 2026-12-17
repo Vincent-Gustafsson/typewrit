@@ -2,7 +2,7 @@
   // Templates: yours first (Share, Template link), then what others listed in the library. One search and filter for both.
   // Using one makes a new project and opens it asking for a name.
   import { untrack } from 'svelte';
-  import { Modal, Search, Dropdown, Button, InlineNotification, InlineLoading, TextArea, OverflowMenu, OverflowMenuItem } from 'carbon-components-svelte';
+  import { Modal, Search, Dropdown, InlineNotification, InlineLoading, TextArea, OverflowMenu, OverflowMenuItem } from 'carbon-components-svelte';
   import Thumb from './Thumb.svelte';
   import TypeIcon from '../lib/TypeIcon.svelte';
   import { api, json, type LibraryTemplate } from '../lib/api';
@@ -100,9 +100,12 @@
 
 {#snippet card(t: LibraryTemplate, own: boolean, i: number)}
   <li class="card" style:--i={Math.min(i, 12)}>
-    <div class="preview"><Thumb src={t.hasThumb ? `/api/templates/${t.token}/thumbnail?v=${Date.parse(t.updatedAt)}` : ''} excerpt={t.excerpt} /></div>
+    <button class="preview" class:busy={busy === t.token} aria-label={`Use ${t.name}`} disabled={!!busy} on:click={() => use(t, own)}>
+      <Thumb src={t.hasThumb ? `/api/templates/${t.token}/thumbnail?v=${Date.parse(t.updatedAt)}` : ''} excerpt={t.excerpt} />
+      <span class="use">{busy === t.token ? 'Opening…' : 'Use'}</span>
+    </button>
     <div class="meta">
-      <TypeIcon type={t.type} />
+      <TypeIcon type={t.type} size={18} />
       <div class="info">
         <span class="name" title={t.name}>{t.name}</span>
         <span class="sub">
@@ -117,9 +120,6 @@
           <OverflowMenuItem text="Report" danger on:click={() => ((reporting = t), (reason = ''))} />
         {/if}
       </OverflowMenu>
-    </div>
-    <div class="actions">
-      <Button class="btn-blue use" size="small" disabled={!!busy} on:click={() => use(t, own)}>{busy === t.token ? 'Opening…' : 'Use'}</Button>
     </div>
   </li>
 {/snippet}
@@ -178,22 +178,22 @@
   .pick { flex: 0 0 180px; }
   .section { font-size: 14px; font-weight: 600; line-height: 18px; margin: 0 0 16px; }
   .sep { border: 0; border-top: 1px solid var(--cds-border-subtle-01); margin: 32px 0 24px; }
-  .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px 20px; padding-bottom: 8px; }
-  .card { display: flex; flex-direction: column; background: var(--cds-background); box-shadow: var(--surface-shadow); transition: box-shadow .15s;
-    animation: rise .4s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(120ms + var(--i) * 35ms); }
-  .card:hover, .card:focus-within { box-shadow: 0 0 0 2px var(--cds-focus), var(--surface-shadow); }
-  /* Bigger cards, about three to a row; the top of the page is shown, cropped to a square */
-  .preview { border-bottom: 1px solid var(--cds-border-subtle-01); background: #fff; }
-  .preview :global(.thumb) { aspect-ratio: 1; }
-  .meta { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0 4px 12px; }
-  .meta :global(.type-icon) { margin-top: 2px; }
-  .meta :global(.bx--overflow-menu) { width: 32px; height: 40px; flex: none; }
+  /* Like a gallery: page thumbnails with the name under them, about six to a row. Click a thumbnail (or its Use label) to use it. */
+  .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 24px 16px; padding-bottom: 8px; }
+  .card { display: flex; flex-direction: column; animation: rise .4s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(120ms + var(--i) * 35ms); }
+  .preview { position: relative; display: block; width: 100%; padding: 0; border: 0; background: #fff; cursor: pointer; text-align: left;
+    box-shadow: var(--surface-shadow); transition: box-shadow .15s; }
+  .preview:hover:not(:disabled), .preview:focus-visible { box-shadow: 0 0 0 2px var(--cds-focus), var(--surface-shadow); outline: none; }
+  .preview:disabled { cursor: default; }
+  .use { position: absolute; left: 50%; bottom: 12px; transform: translate(-50%, 6px); padding: 6px 20px; background: var(--blue-bg); color: #fff; font-size: 14px; line-height: 20px;
+    opacity: 0; transition: opacity .15s, transform .15s; pointer-events: none; }
+  .preview:hover .use, .preview:focus-visible .use, .preview.busy .use { opacity: 1; transform: translate(-50%, 0); }
+  .meta { display: flex; align-items: flex-start; gap: 8px; padding: 10px 0 0; }
+  .meta :global(.type-icon) { margin-top: 1px; }
+  .meta :global(.bx--overflow-menu) { width: 32px; height: 32px; flex: none; margin: -6px 0 0; }
   .info { flex: 1; min-width: 0; }
   .name { display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-  .sub { display: block; margin-top: 2px; font-size: 12px; color: var(--cds-text-helper); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .actions { display: flex; padding: 8px 12px 12px; }
-  /* Carbon buttons keep room for an icon on the right; here the label fills the button */
-  .actions :global(.use) { flex: 1; min-width: 0; max-width: none; padding-right: 16px; justify-content: center; }
+  .sub { display: block; margin-top: 1px; font-size: 12px; color: var(--cds-text-helper); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A centred dialog with margins, not the whole window; no empty strip on the right (Carbon reserves 20% there) */
   :global(.library .bx--modal-container) { width: min(1056px, calc(100vw - 48px)); max-width: none; height: auto; max-height: calc(100vh - 96px); }
   /* min-height 0: the grid row may shrink below its content, so the content scrolls inside the dialog instead of running off the window */
@@ -202,7 +202,7 @@
   :global(.library .bx--modal-container) { animation: pop .3s cubic-bezier(.2, .8, .2, 1) backwards; }
   @keyframes pop { from { opacity: 0; transform: translateY(16px) scale(.98); } }
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
-  @media (prefers-reduced-motion: reduce) { .card, :global(.library .bx--modal-container) { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .card, :global(.library .bx--modal-container) { animation: none; } .use { transition: none; } }
   .none { padding: 48px 0; text-align: center; color: var(--cds-text-secondary); }
   .none h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; color: var(--cds-text-primary); }
 </style>
