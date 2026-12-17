@@ -100,7 +100,7 @@
 
 {#snippet card(t: LibraryTemplate, own: boolean, i: number)}
   <li class="card" style:--i={Math.min(i, 12)}>
-    <button class="preview" class:busy={busy === t.token} aria-label={`Use ${t.name}`} disabled={!!busy} on:click={() => use(t, own)}>
+    <button class="preview" class:busy={busy === t.token} aria-label={`Use ${t.name}`} disabled={!!busy} onclick={() => use(t, own)}>
       <Thumb src={t.hasThumb ? `/api/templates/${t.token}/thumbnail?v=${Date.parse(t.updatedAt)}` : ''} excerpt={t.excerpt} />
       <span class="use">{busy === t.token ? 'Opening…' : 'Use'}</span>
     </button>
