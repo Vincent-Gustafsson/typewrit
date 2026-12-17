@@ -2,18 +2,21 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Hono } from "hono";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, ne, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import type { Identity, User } from "./auth.ts";
 import { projectFiles } from "./collab.ts";
 import { db } from "./db/index.ts";
-import { documents, projectMembers, projects, templates } from "./db/schema.ts";
-import { blobPath, projectDir, templateBlobPath, templateDir } from "./files.ts";
+import { documents, projectMembers, projects, templateReports, templates, users } from "./db/schema.ts";
+import { blobPath, projectDir, templateBlobPath, templateDir, templateThumbPath, thumbPath } from "./files.ts";
 import { roleIn } from "./projects.ts";
+import { log } from "./telemetry.ts";
 import { diskLow, fullMessage, MAX_PROJECTS, projectsMessage, QUOTA, quotaMessage, storageUsed } from "./storage.ts";
 
 type Env = { Variables: { identity: Identity; user: User } };
-const info = { token: templates.token, updatedAt: templates.updatedAt, uses: templates.uses };
+const info = { token: templates.token, updatedAt: templates.updatedAt, uses: templates.uses, listing: templates.listing };
+const MAX_LISTED = 5; // listed templates per owner
+const LISTINGS = ["none", "named", "anonymous"] as const;
 
 // A frozen copy of the project's files: a new Yjs document (text copied, uploads by hash) and the uploads' bytes
 async function snapshot(projectId: string) {
@@ -30,9 +33,10 @@ async function snapshot(projectId: string) {
     }
   }
   const state = Y.encodeStateAsUpdate(doc);
-  let bytes = state.length;
+  const thumb = await readFile(thumbPath(projectId)).catch(() => null);
+  let bytes = state.length + (thumb?.length ?? 0);
   for (const data of blobs.values()) bytes += data.length;
-  return { state, blobs, bytes };
+  return { state, blobs, thumb, bytes };
 }
 
 // /api/projects/:id/template: the owner's template link for this project
@@ -60,12 +64,34 @@ export const projectTemplateApi = new Hono<Env>()
     await rm(templateDir(id), { recursive: true, force: true });
     await mkdir(templateDir(id), { recursive: true });
     for (const [blob, data] of snap.blobs) await writeFile(templateBlobPath(id, blob), data);
-    const values = { name: p.name, type: p.type, engine: p.engine, mainFile: p.mainFile, state: snap.state, bytes: snap.bytes };
+    if (snap.thumb) await writeFile(templateThumbPath(id), snap.thumb);
+    const values = { name: p.name, type: p.type, engine: p.engine, mainFile: p.mainFile, state: snap.state, bytes: snap.bytes, hasThumb: !!snap.thumb, excerpt: p.excerpt };
     const [row] = await db
       .insert(templates)
       .values({ projectId: id, token: randomBytes(16).toString("base64url"), ...values })
       .onConflictDoUpdate({ target: templates.projectId, set: { ...values, updatedAt: sql`now()` } })
       .returning(info);
+    return c.json(row);
+  })
+  // { listing }: link only (none), in the library with the owner's name (named), or without (anonymous)
+  .put("/:id/template/listing", async (c) => {
+    const id = c.req.param("id");
+    const user = c.get("user");
+    const mine = await roleIn(id, user.id);
+    if (!mine) return c.json({ error: "not found" }, 404);
+    if (mine !== "owner") return c.json({ error: "only the owner manages the template" }, 403);
+    const { listing } = (await c.req.json().catch(() => ({}))) as { listing?: unknown };
+    if (!LISTINGS.includes(listing as (typeof LISTINGS)[number])) return c.json({ error: "listing must be none, named or anonymous" }, 400);
+    const [t] = await db.select({ listing: templates.listing }).from(templates).where(eq(templates.projectId, id));
+    if (!t) return c.json({ error: "make the template link first" }, 400);
+    if (listing !== "none" && t.listing === "none") {
+      const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(templates)
+        .innerJoin(projectMembers, and(eq(projectMembers.projectId, templates.projectId), eq(projectMembers.role, "owner")))
+        .where(and(eq(projectMembers.userId, user.id), ne(templates.listing, "none")));
+      if (n >= MAX_LISTED) return c.json({ error: `You can list up to ${MAX_LISTED} templates in the library. Take one out first.` }, 403);
+    }
+    const listedAt = listing === "none" ? null : t.listing === "none" ? sql`now()` : templates.listedAt;
+    const [row] = await db.update(templates).set({ listing: listing as (typeof LISTINGS)[number], listedAt }).where(eq(templates.projectId, id)).returning(info);
     return c.json(row);
   })
   .delete("/:id/template", async (c) => {
@@ -78,8 +104,58 @@ export const projectTemplateApi = new Hono<Env>()
     return c.body(null, 204);
   });
 
-// /api/templates/:token/use: a new project on my account, a copy of the template
-export const templatesApi = new Hono<Env>().post("/:token/use", async (c) => {
+const reports = new Map<string, number[]>(); // reporter -> times, in memory only, to stop floods
+const reportAllowed = (userId: string) => {
+  const recent = (reports.get(userId) ?? []).filter((t) => Date.now() - t < 3_600_000);
+  if (recent.length >= 10) return false;
+  reports.set(userId, [...recent, Date.now()]);
+  return true;
+};
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, "\\$&");
+
+// /api/templates: the library (listed templates), and using a template
+export const templatesApi = new Hono<Env>()
+  // ?q= (name), ?type=, ?sort=uses|new
+  .get("/", async (c) => {
+    const q = (c.req.query("q") ?? "").trim().slice(0, 100);
+    const type = c.req.query("type");
+    const where = [ne(templates.listing, "none")];
+    if (q) where.push(ilike(templates.name, `%${escapeLike(q)}%`));
+    if (type === "latex" || type === "typst" || type === "markdown") where.push(eq(templates.type, type));
+    const rows = await db
+      .select({
+        token: templates.token, name: templates.name, type: templates.type, uses: templates.uses, updatedAt: templates.updatedAt,
+        hasThumb: templates.hasThumb, excerpt: sql<string | null>`left(${templates.excerpt}, 600)`,
+        author: sql<string | null>`case when ${templates.listing} = 'named' then ${users.name} end`,
+      })
+      .from(templates)
+      .innerJoin(projectMembers, and(eq(projectMembers.projectId, templates.projectId), eq(projectMembers.role, "owner")))
+      .innerJoin(users, eq(users.id, projectMembers.userId))
+      .where(and(...where))
+      .orderBy(c.req.query("sort") === "new" ? desc(templates.listedAt) : desc(templates.uses), desc(templates.listedAt))
+      .limit(60);
+    return c.json(rows);
+  })
+  .get("/:token/thumbnail", async (c) => {
+    const [t] = await db.select({ id: templates.projectId, has: templates.hasThumb }).from(templates).where(eq(templates.token, c.req.param("token")));
+    const png = t?.has ? await readFile(templateThumbPath(t.id)).catch(() => null) : null;
+    if (!png) return c.json({ error: "not found" }, 404);
+    return c.body(new Uint8Array(png), 200, { "Content-Type": "image/png", "Cache-Control": "private, max-age=31536000, immutable" });
+  })
+  // { reason }: for listed templates; keeps what and when, not who
+  .post("/:token/report", async (c) => {
+    const [t] = await db.select({ id: templates.projectId }).from(templates)
+      .where(and(eq(templates.token, c.req.param("token")), ne(templates.listing, "none")));
+    if (!t) return c.json({ error: "not found" }, 404);
+    const { reason } = (await c.req.json().catch(() => ({}))) as { reason?: unknown };
+    const text = typeof reason === "string" ? reason.trim() : "";
+    if (!text || text.length > 500) return c.json({ error: "Say what is wrong, in 500 characters or fewer." }, 400);
+    if (!reportAllowed(c.get("user").id)) return c.json({ error: "You have sent a lot of reports. Try again later." }, 429);
+    await db.insert(templateReports).values({ projectId: t.id, reason: text });
+    log.warn("template reported");
+    return c.body(null, 204);
+  })
+  .post("/:token/use", async (c) => {
   const [t] = await db.select().from(templates).where(eq(templates.token, c.req.param("token")));
   if (!t) return c.json({ error: "This template link doesn't work anymore. Ask for a new one." }, 404);
   const user = c.get("user");
