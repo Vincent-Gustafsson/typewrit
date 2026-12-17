@@ -2,7 +2,7 @@
   // Templates: yours first (Share, Template link), then what others listed in the library. One search and filter for both.
   // Using one makes a new project and opens it asking for a name.
   import { untrack } from 'svelte';
-  import { Modal, Search, Dropdown, InlineNotification, InlineLoading, TextArea, OverflowMenu, OverflowMenuItem } from 'carbon-components-svelte';
+  import { Modal, Search, Dropdown, InlineNotification, TextArea, OverflowMenu, OverflowMenuItem } from 'carbon-components-svelte';
   import Thumb from './Thumb.svelte';
   import TypeIcon from '../lib/TypeIcon.svelte';
   import { api, json, type LibraryTemplate } from '../lib/api';
@@ -146,7 +146,7 @@
   {#if note}<InlineNotification kind="success" lowContrast title={note} on:close={() => (note = '')} />{/if}
 
   {#if !data}
-    <div class="loading"><InlineLoading description="Loading templates…" /></div>
+    <ul class="cards" aria-busy="true" aria-label="Loading templates">{#each Array(8) as _, i (i)}<li class="card ghost" class:still={true}><div class="paper"></div><div class="line"></div></li>{/each}</ul>
   {:else if !data.mine.length && !data.library.length}
     <div class="none">
       <h3>{filtered ? 'No template matches.' : 'No templates yet'}</h3>
@@ -220,8 +220,12 @@
   /* The dialog opens like every other (Carbon's own transition); the cards then follow one after another */
   .card.still { animation: none; }
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
-  @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
-  .loading { display: flex; justify-content: center; padding: 96px 0; }
+  @media (prefers-reduced-motion: reduce) { .card, .ghost .paper, .ghost .line { animation: none; } }
+  /* Grey stand-ins for the cards while the list loads */
+  .ghost { box-shadow: none; border: 1px solid var(--cds-border-subtle-01); }
+  .ghost .paper { aspect-ratio: 3 / 4; background: var(--cds-layer-hover-01); animation: pulse 1.2s ease-in-out infinite; }
+  .ghost .line { height: 12px; margin: 14px 12px 16px; width: 60%; background: var(--cds-layer-hover-01); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .5; } }
   .none { padding: 48px 0; text-align: center; color: var(--cds-text-secondary); }
   .none h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; color: var(--cds-text-primary); }
 </style>
