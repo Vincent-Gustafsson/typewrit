@@ -174,7 +174,7 @@
 
 <Modal open passiveModal size="lg" class="library" modalHeading="Templates" on:close={onclose}>
   <div class="controls">
-    <div class="search"><Search size="lg" placeholder="Search templates" labelText="Search templates" bind:value={query} /></div>
+    <div class="search"><Search size="xl" placeholder="Search templates" labelText="Search templates" bind:value={query} /></div>
     <div class="pick"><Dropdown size="lg" hideLabel labelText="Type" items={types} bind:selectedId={type} /></div>
     <div class="pick"><Dropdown size="lg" hideLabel labelText="Sort" items={sorts} bind:selectedId={sort} /></div>
   </div>
