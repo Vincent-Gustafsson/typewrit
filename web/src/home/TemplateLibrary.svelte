@@ -1,5 +1,6 @@
 <script lang="ts">
   // The template library: what people chose to list (Share, Template link, Who can find it). Using one makes a new project and opens it asking for a name.
+  import { untrack } from 'svelte';
   import { Modal, Search, Dropdown, Button, InlineNotification, InlineLoading, TextArea } from 'carbon-components-svelte';
   import Thumb from './Thumb.svelte';
   import TypeIcon from '../lib/TypeIcon.svelte';
@@ -25,12 +26,13 @@
     if (query.trim()) params.set('q', query.trim());
     if (type !== 'any') params.set('type', type);
     const mine = ++seq;
+    const delay = untrack(() => (items ? 250 : 0)); // reading items here would re-run this effect each time the answer arrives
     const timer = setTimeout(() => {
       api<LibraryTemplate[]>(`/templates?${params}`).then(
         (rows) => mine === seq && (items = rows),
         (e) => mine === seq && ((error = (e as Error).message), (items ??= [])),
       );
-    }, items ? 250 : 0);
+    }, delay);
     return () => clearTimeout(timer);
   });
 
