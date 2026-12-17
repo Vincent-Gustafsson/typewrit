@@ -11,10 +11,10 @@ export const crumb = writable<{ name: string; type: ProjectType } | undefined>()
 // Set while the loading screen fades in before the editor page opens
 export const opening = writable<{ name: string } | undefined>();
 
-export function openProject(id: string, name: string) {
+export function openProject(id: string, name: string, query = '') {
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   opening.set({ name });
-  setTimeout(() => goto(`/p/${id}`), reduced ? 0 : 250);
+  setTimeout(() => goto(`/p/${id}${query}`), reduced ? 0 : 250);
   setTimeout(() => opening.set(undefined), 15000);
 }
 
