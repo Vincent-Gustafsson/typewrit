@@ -19,6 +19,7 @@
   let note = $state('');
   let busy = $state('');
   let menuFor = $state('');
+  let reported = $state<string[]>([]); // this visit: one report per template
 
   const types = [{ id: 'any', text: 'All types' }, { id: 'latex', text: 'LaTeX' }, { id: 'typst', text: 'Typst' }, { id: 'markdown', text: 'Markdown' }];
   const sorts = [{ id: 'uses', text: 'Most used' }, { id: 'new', text: 'Newest' }];
@@ -110,6 +111,7 @@
     busy = 'report';
     try {
       await api(`/templates/${reporting.token}/report`, json('POST', { reason }));
+      reported = [...reported, reporting.token];
       reporting = undefined;
       reason = '';
       note = "Thanks, we'll take a look.";
@@ -122,9 +124,9 @@
   const filtered = $derived(query.trim() !== '' || type !== 'any');
 </script>
 
-{#snippet item(text: string, run: () => void, danger = false)}
+{#snippet item(text: string, run: () => void, danger = false, disabled = false)}
   <li class="bx--overflow-menu-options__option" class:bx--overflow-menu-options__option--danger={danger} role="none">
-    <button class="bx--overflow-menu-options__btn" role="menuitem" onclick={() => ((menuFor = ''), run())}><span class="bx--overflow-menu-options__option-content">{text}</span></button>
+    <button class="bx--overflow-menu-options__btn" role="menuitem" {disabled} onclick={() => ((menuFor = ''), run())}><span class="bx--overflow-menu-options__option-content">{text}</span></button>
   </li>
 {/snippet}
 
@@ -157,7 +159,7 @@
               {@render item('Copy link', () => copyLink(t))}
               {@render item('Delete template', () => (deleting = t), true)}
             {:else}
-              {@render item('Report', () => ((reporting = t), (reason = '')), true)}
+              {#if reported.includes(t.token)}{@render item('Reported', () => {}, false, true)}{:else}{@render item('Report', () => ((reporting = t), (reason = '')), true)}{/if}
             {/if}
           </ul>
         {/if}

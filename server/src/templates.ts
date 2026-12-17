@@ -114,6 +114,14 @@ const reportAllowed = (userId: string) => {
   reports.set(userId, [...recent, Date.now()]);
   return true;
 };
+const reportedBy = new Map<string, number>(); // reporter|template -> time, in memory only: one report per person and template per day
+const alreadyReported = (userId: string, projectId: string) => {
+  const key = `${userId}|${projectId}`;
+  const seen = reportedBy.get(key);
+  if (seen && Date.now() - seen < 86_400_000) return true;
+  reportedBy.set(key, Date.now());
+  return false;
+};
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, "\\$&");
 
 // /api/templates: my templates and the library (everyone else's listed ones), and using a template
@@ -163,6 +171,7 @@ export const templatesApi = new Hono<Env>()
     const text = typeof reason === "string" ? reason.trim() : "";
     if (!text || text.length > 500) return c.json({ error: "Say what is wrong, in 500 characters or fewer." }, 400);
     if (!reportAllowed(c.get("user").id)) return c.json({ error: "You have sent a lot of reports. Try again later." }, 429);
+    if (alreadyReported(c.get("user").id, t.id)) return c.body(null, 204);
     await db.insert(templateReports).values({ projectId: t.id, reason: text });
     log.warn("template reported");
     return c.body(null, 204);
