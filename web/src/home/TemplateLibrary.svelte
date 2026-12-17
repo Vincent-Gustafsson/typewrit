@@ -138,8 +138,8 @@
 <Modal open passiveModal size="lg" class="library" modalHeading="Templates" on:close={onclose}>
   <div class="controls">
     <div class="search"><Search size="lg" placeholder="Search templates" labelText="Search templates" bind:value={query} /></div>
-    <div class="pick"><Dropdown type="inline" size="sm" hideLabel labelText="Type" items={types} bind:selectedId={type} /></div>
-    <div class="pick"><Dropdown type="inline" size="sm" hideLabel labelText="Sort" items={sorts} bind:selectedId={sort} /></div>
+    <div class="pick"><Dropdown size="lg" hideLabel labelText="Type" items={types} bind:selectedId={type} /></div>
+    <div class="pick"><Dropdown size="lg" hideLabel labelText="Sort" items={sorts} bind:selectedId={sort} /></div>
   </div>
 
   {#if error}<InlineNotification kind="error" lowContrast title="Didn't work" subtitle={error} on:close={() => (error = '')} />{/if}
@@ -193,11 +193,7 @@
   .intro.small { margin: 8px 0 0; font-size: 12px; }
   .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
   .search { flex: 1 1 240px; }
-  .controls { align-items: center; }
-  .pick { flex: 0 0 auto; }
-  .pick :global(.bx--dropdown) { background: none; }
-  .pick :global(.bx--list-box__field) { padding-left: 8px; }
-  .pick :global(.bx--list-box__label) { font-size: 14px; font-weight: 600; color: var(--cds-text-primary); }
+  .pick { flex: 0 0 180px; }
   .section { font-size: 14px; font-weight: 600; line-height: 18px; margin: 0 0 16px; }
   .sep { border: 0; border-top: 1px solid var(--cds-border-subtle-01); margin: 32px 0 24px; }
   /* The same cards as the project list; a click on one asks first, then makes your copy */
@@ -217,7 +213,7 @@
   .name { display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   .sub { display: block; margin-top: 2px; font-size: 12px; color: var(--cds-text-helper); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A centred dialog with margins, not the whole window; no empty strip on the right (Carbon reserves 20% there) */
-  :global(.library .bx--modal-container) { width: min(1056px, calc(100vw - 48px)); max-width: none; height: auto; max-height: calc(100vh - 96px); }
+  :global(.library .bx--modal-container) { width: min(1056px, calc(100vw - 48px)); max-width: none; height: calc(100vh - 96px); max-height: 760px; }
   /* min-height 0: the grid row may shrink below its content, so the content scrolls inside the dialog instead of running off the window */
   :global(.library .bx--modal-content) { padding: 0 32px 24px; margin-bottom: 0; min-height: 0; overflow-y: auto; }
   :global(.library .bx--modal-header) { padding: 24px 32px 16px; }
