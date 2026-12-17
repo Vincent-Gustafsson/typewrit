@@ -146,7 +146,7 @@
   {#if note}<InlineNotification kind="success" lowContrast title={note} on:close={() => (note = '')} />{/if}
 
   {#if !data}
-    {#if ready}<InlineLoading description="Loading templates…" />{/if}
+    <div class="loading"><InlineLoading description="Loading templates…" /></div>
   {:else if !data.mine.length && !data.library.length}
     <div class="none">
       <h3>{filtered ? 'No template matches.' : 'No templates yet'}</h3>
@@ -221,6 +221,7 @@
   .card.still { animation: none; }
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
   @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
+  .loading { display: flex; justify-content: center; padding: 96px 0; }
   .none { padding: 48px 0; text-align: center; color: var(--cds-text-secondary); }
   .none h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; color: var(--cds-text-primary); }
 </style>
