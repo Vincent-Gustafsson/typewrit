@@ -38,7 +38,11 @@ adminApi.get("/overview", async (c) => {
       (select coalesce(sum(compiles), 0) from demo_stats where day = (now() at time zone ${TZ})::date)::int as demo,
       (select count(*) from users)::int as users,
       (select count(*) from users where blocked_at is not null)::int as blocked,
-      (select count(*) from projects)::int as projects`;
+      (select count(*) from projects)::int as projects,
+      (select count(*) from templates where listing <> 'none')::int as templates,
+      (select count(*) from projects k join templates t on t.project_id = k.template_of where t.listing <> 'none')::int as template_uses,
+      (select count(*) from template_reports)::int as template_reports,
+      (select count(distinct project_id) from template_reports)::int as reported_templates`;
   const days = await sql`
     select to_char(day, 'YYYY-MM-DD') as day, users_total, active_users, new_users, editors, sessions, compiles, compiles_failed,
       compile_ms_p50, compile_ms_p95, session_minutes_p50
