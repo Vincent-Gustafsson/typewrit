@@ -115,7 +115,7 @@
           {t.uses} {t.uses === 1 ? 'use' : 'uses'}{!own && t.author ? ` · by ${t.author}` : ''}
         </span>
       </div>
-      <OverflowMenu flipped size="sm" iconDescription="More" disabled={!!busy}>
+      <OverflowMenu flipped direction="top" size="sm" iconDescription="More" disabled={!!busy}>
         {#if own}
           <OverflowMenuItem text="Copy link" on:click={() => copyLink(t)} />
           <OverflowMenuItem text="Delete template" danger on:click={() => (deleting = t)} />
@@ -192,7 +192,7 @@
   .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)); gap: 24px 20px; padding-bottom: 8px; }
   .card { display: flex; flex-direction: column; background: var(--cds-background); box-shadow: var(--surface-shadow); transition: box-shadow .15s;
     animation: rise .4s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(120ms + var(--i) * 35ms); }
-  .card:hover, .card:focus-within { box-shadow: 0 0 0 2px var(--cds-focus), var(--surface-shadow); }
+  .card:hover, .card:focus-within { box-shadow: 0 0 0 2px var(--card-ring), var(--surface-shadow); }
   .preview { position: relative; display: block; width: 100%; padding: 0; border: 0; border-bottom: 1px solid var(--cds-border-subtle-01); background: #fff; cursor: pointer; outline: none; }
   .preview:disabled { cursor: default; }
   .preview.busy { opacity: .6; }
@@ -209,11 +209,9 @@
   /* min-height 0: the grid row may shrink below its content, so the content scrolls inside the dialog instead of running off the window */
   :global(.library .bx--modal-content) { padding: 0 32px 24px; margin-bottom: 0; min-height: 0; overflow-y: auto; }
   :global(.library .bx--modal-header) { padding: 24px 32px 16px; }
-  /* The modal itself: a short rise and a slight grow, then the cards follow one after another */
-  :global(.library .bx--modal-container) { animation: pop .3s cubic-bezier(.2, .8, .2, 1) backwards; }
-  @keyframes pop { from { opacity: 0; transform: translateY(16px) scale(.98); } }
+  /* The dialog opens like every other (Carbon's own transition); the cards then follow one after another */
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
-  @media (prefers-reduced-motion: reduce) { .card, :global(.library .bx--modal-container) { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
   .none { padding: 48px 0; text-align: center; color: var(--cds-text-secondary); }
   .none h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; color: var(--cds-text-primary); }
 </style>
