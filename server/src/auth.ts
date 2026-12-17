@@ -10,7 +10,7 @@ import { sessions, users } from "./db/schema.ts";
 import { seen } from "./metrics.ts";
 import { errorFields, log } from "./telemetry.ts";
 
-export const TOS_VERSION = 2;
+export const TOS_VERSION = 3;
 
 const issuer = (process.env.OIDC_ISSUER ?? "").split(",").map((s) => s.trim());
 const keys = createRemoteJWKSet(new URL(process.env.OIDC_JWKS_URL ?? "http://invalid"));
