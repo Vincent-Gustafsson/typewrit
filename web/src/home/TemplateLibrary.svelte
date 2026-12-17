@@ -100,8 +100,8 @@
             </div>
           </div>
           <div class="actions">
-            <Button class="btn-blue" size="small" disabled={!!busy} on:click={() => use(t)}>{busy === t.token ? 'Making your copy…' : 'Use template'}</Button>
-            <Button kind="ghost" size="small" disabled={!!busy} on:click={() => ((reporting = t), (reason = ''))}>Report</Button>
+            <Button class="btn-blue use" size="small" disabled={!!busy} on:click={() => use(t)}>{busy === t.token ? 'Making your copy…' : 'Use template'}</Button>
+            <Button kind="ghost" size="small" class="report" disabled={!!busy} on:click={() => ((reporting = t), (reason = ''))}>Report</Button>
           </div>
         </li>
       {/each}
@@ -135,6 +135,12 @@
   .name { display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   .sub { display: block; margin-top: 2px; font-size: 12px; color: var(--cds-text-helper); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .actions { display: flex; align-items: center; gap: 4px; padding: 8px 8px 12px 12px; }
+  /* Carbon buttons keep room for an icon on the right; here the label fills the button */
+  .actions :global(.use) { flex: 1; min-width: 0; max-width: none; padding-right: 16px; justify-content: center; }
+  .actions :global(.report) { flex: none; padding-right: 16px; }
+  /* A centred dialog with margins, not the whole window; no empty strip on the right (Carbon reserves 20% there) */
+  :global(.library .bx--modal-container) { width: min(1056px, calc(100vw - 48px)); max-width: none; height: auto; max-height: calc(100vh - 96px); }
+  :global(.library .bx--modal-content) { padding-right: 1rem; margin-bottom: 0; }
   /* The modal itself: a short rise and a slight grow, then the cards follow one after another */
   :global(.library .bx--modal-container) { animation: pop .3s cubic-bezier(.2, .8, .2, 1) backwards; }
   @keyframes pop { from { opacity: 0; transform: translateY(16px) scale(.98); } }
