@@ -5,7 +5,7 @@ export type Day = {
 
 export type Overview = {
   now: { connections: number; people: number; projects: number };
-  today: { active: number; signups: number; compiles: number; failed: number; demo: number; users: number; blocked: number; projects: number };
+  today: { active: number; signups: number; compiles: number; failed: number; demo: number; users: number; blocked: number; projects: number; templates: number; template_uses: number; template_reports: number; reported_templates: number };
   days: Day[];
   active: { period: 'week' | 'month'; start: string; users: number }[];
   countries: { country: string; users: number }[];

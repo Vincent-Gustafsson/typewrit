@@ -233,13 +233,7 @@
       {/if}
     </div>
   {:else}
-    {#if templates}
-      <div class="metrics">
-        <div class="metric"><span class="label">In the library</span><strong>{templates.length}</strong><span class="foot">{templates.reduce((n, t) => n + t.uses, 0)} {templates.reduce((n, t) => n + t.uses, 0) === 1 ? 'use' : 'uses'} in total</span></div>
-        <div class="metric"><span class="label">Reports</span><strong>{templates.reduce((n, t) => n + t.reports.length, 0)}</strong><span class="foot">on {templates.filter((t) => t.reports.length).length} {templates.filter((t) => t.reports.length).length === 1 ? 'template' : 'templates'}</span></div>
-      </div>
-    {/if}
-    <div class="card" style="margin-top: 16px">
+    <div class="card" style="margin-top: 24px">
       {#if templates}
         <div class="scroll">
           <table>
@@ -336,11 +330,6 @@
   tr.report ul { margin: 0; padding: 10px 12px; list-style: none; border-radius: 6px; background: var(--hover); font-size: 13px; color: var(--text); }
   tr.report li { padding: 3px 0; overflow-wrap: anywhere; }
   tr.report .when { display: inline-block; min-width: 76px; margin-right: 8px; color: var(--muted); }
-  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1px; margin-top: 24px; border: 1px solid var(--border); border-radius: 8px; background: var(--border); overflow: hidden; }
-  .metric { display: flex; flex-direction: column; gap: 6px; padding: 20px 24px; background: var(--card); }
-  .metric .label { font-size: 14px; font-weight: 600; color: var(--muted); }
-  .metric strong { font-size: 36px; font-weight: 600; line-height: 44px; }
-  .metric .foot { min-height: 24px; font-size: 12px; color: var(--muted); }
   .act { width: 56px; padding: 6px 8px; text-align: right; }
   .menu { position: relative; display: inline-block; }
   .dots { width: 36px; height: 36px; border: 0; border-radius: 6px; background: none; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; }
