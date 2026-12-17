@@ -14,7 +14,9 @@ import { log } from "./telemetry.ts";
 import { diskLow, fullMessage, MAX_PROJECTS, projectsMessage, QUOTA, quotaMessage, storageUsed } from "./storage.ts";
 
 type Env = { Variables: { identity: Identity; user: User } };
-const info = { token: templates.token, updatedAt: templates.updatedAt, uses: templates.uses, listing: templates.listing };
+// Uses = the copies that still exist (deleting or discarding a copy lowers it)
+const usesOf = sql<number>`(select count(*)::int from projects c where c.template_of = ${templates.projectId})`;
+const info = { token: templates.token, updatedAt: templates.updatedAt, uses: usesOf, listing: templates.listing };
 const MAX_LISTED = 5; // listed templates per owner
 const LISTINGS = ["none", "named", "anonymous"] as const;
 
@@ -125,7 +127,7 @@ export const templatesApi = new Hono<Env>()
     if (type === "latex" || type === "typst" || type === "markdown") where.push(eq(templates.type, type));
     const rows = await db
       .select({
-        token: templates.token, name: templates.name, type: templates.type, uses: templates.uses, updatedAt: templates.updatedAt,
+        token: templates.token, name: templates.name, type: templates.type, uses: usesOf, updatedAt: templates.updatedAt,
         hasThumb: templates.hasThumb, excerpt: sql<string | null>`left(${templates.excerpt}, 600)`,
         author: sql<string | null>`case when ${templates.listing} = 'named' then ${users.name} end`,
       })
@@ -133,7 +135,7 @@ export const templatesApi = new Hono<Env>()
       .innerJoin(projectMembers, and(eq(projectMembers.projectId, templates.projectId), eq(projectMembers.role, "owner")))
       .innerJoin(users, eq(users.id, projectMembers.userId))
       .where(and(...where))
-      .orderBy(c.req.query("sort") === "new" ? desc(templates.listedAt) : desc(templates.uses), desc(templates.listedAt))
+      .orderBy(c.req.query("sort") === "new" ? desc(templates.listedAt) : desc(usesOf), desc(templates.listedAt))
       .limit(60);
     return c.json(rows);
   })
@@ -176,7 +178,7 @@ export const templatesApi = new Hono<Env>()
       await copyFile(templateBlobPath(t.projectId, file.blob), blobPath(id, file.blob));
     }
     await db.transaction(async (tx) => {
-      await tx.insert(projects).values({ id, name: t.name, type: t.type, engine: t.engine, mainFile: t.mainFile });
+      await tx.insert(projects).values({ id, name: t.name, type: t.type, engine: t.engine, mainFile: t.mainFile, templateOf: t.projectId });
       await tx.insert(projectMembers).values({ projectId: id, userId: user.id, role: "owner" });
       await tx.insert(documents).values({ projectId: id, state: t.state });
     });
@@ -184,6 +186,5 @@ export const templatesApi = new Hono<Env>()
     await rm(projectDir(id), { recursive: true, force: true });
     throw e;
   }
-  await db.update(templates).set({ uses: sql`${templates.uses} + 1` }).where(eq(templates.projectId, t.projectId));
   return c.json({ projectId: id });
 });

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, bigserial, boolean, check, customType, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, bigint, bigserial, boolean, check, customType, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });
 
@@ -42,6 +42,7 @@ export const projects = pgTable(
     mainFile: text("main_file"), // not for Markdown
     thumbAt: timestamp("thumb_at", { withTimezone: true }), // when the project's thumbnail was last made; null = none yet
     excerpt: text("excerpt"), // Markdown: the start of the text, drawn as the thumbnail
+    templateOf: uuid("template_of").references((): AnyPgColumn => projects.id, { onDelete: "set null" }), // the template (its source project) this is a copy of; a template's uses = copies that still exist
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -52,6 +53,7 @@ export const projects = pgTable(
       sql`(${t.type} = 'latex' AND ${t.engine} IN ('pdflatex', 'xelatex', 'lualatex')) OR (${t.type} <> 'latex' AND ${t.engine} IS NULL)`,
     ),
     check("projects_main_file_check", sql`(${t.type} = 'markdown') = (${t.mainFile} IS NULL)`),
+    index("projects_template_of_idx").on(t.templateOf),
   ],
 );
 
@@ -99,7 +101,6 @@ export const templates = pgTable("templates", {
   mainFile: text("main_file"),
   state: bytea("state").notNull(), // the Yjs document; uploads are in PROJECTS_DIR/.templates/<project id>/<sha256>
   bytes: bigint("bytes", { mode: "number" }).notNull(), // state + uploads: counted in the owner's quota
-  uses: integer("uses").notNull().default(0), // projects made from it (a plain count, nobody recorded)
   listing: text("listing", { enum: ["none", "named", "anonymous"] }).notNull().default("none"), // in the library: with the owner's name (looked up live), or without
   listedAt: timestamp("listed_at", { withTimezone: true }),
   hasThumb: boolean("has_thumb").notNull().default(false), // the project's thumbnail at snapshot time, in the template folder

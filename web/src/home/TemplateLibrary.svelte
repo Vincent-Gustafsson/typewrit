@@ -137,6 +137,8 @@
   .actions { display: flex; align-items: center; gap: 4px; padding: 8px 8px 12px 12px; }
   /* Carbon buttons keep room for an icon on the right; here the label fills the button */
   .actions :global(.use) { flex: 1; min-width: 0; max-width: none; padding-right: 16px; justify-content: center; }
+  .actions :global(.report), .actions :global(.report:hover), .actions :global(.report:focus), .actions :global(.report:active) { color: var(--cds-text-secondary); }
+  .actions :global(.report:hover) { color: var(--cds-text-primary); }
   .actions :global(.report) { flex: none; padding-right: 16px; }
   /* A centred dialog with margins, not the whole window; no empty strip on the right (Carbon reserves 20% there) */
   :global(.library .bx--modal-container) { width: min(1056px, calc(100vw - 48px)); max-width: none; height: auto; max-height: calc(100vh - 96px); }
