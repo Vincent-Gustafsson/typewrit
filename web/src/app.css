@@ -102,5 +102,6 @@ body { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; }
 .btn-outline.bx--btn:focus:not(:focus-visible) { box-shadow: none; border-color: var(--cds-text-primary); }
 .bx--modal .bx--btn--secondary:focus:not(:focus-visible) { box-shadow: inset 0 0 0 1px var(--cds-border-strong-01); }
 .btn-main.bx--btn:focus:not(:focus-visible), .btn-blue.bx--btn:focus:not(:focus-visible), .modal-blue .bx--btn--primary:focus:not(:focus-visible) { box-shadow: none; }
-.bx--header__action:focus:not(:focus-visible) { border-color: transparent; box-shadow: none; outline: none; }
+.bx--header__action:focus:not(:focus-visible) { border-color: transparent !important; box-shadow: none !important; outline: none !important; }
 .bx--btn--ghost:focus:not(:focus-visible), .bx--overflow-menu:focus:not(:focus-visible) { box-shadow: none; outline: none; }
+.bx--modal-close:focus:not(:focus-visible) { border-color: transparent !important; outline: none !important; box-shadow: none !important; }
