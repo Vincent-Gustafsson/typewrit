@@ -86,6 +86,18 @@
       naming = false;
     }
   }
+  // Changed your mind: the copy is deleted again. Only offered while the project is new, so a hand-typed ?name can't delete an old one.
+  async function discardCopy() {
+    if (naming) return;
+    naming = true;
+    try {
+      await api(`/projects/${id}`, { method: 'DELETE' });
+      goto('/', { replaceState: true });
+    } catch (e) {
+      nameError = (e as Error).message;
+      naming = false;
+    }
+  }
   function loadProject() {
     if (guest) return;
     api<Project>(`/projects/${id}`)
@@ -802,7 +814,8 @@
 
 {#if namePrompt && project && !loadingScreen}
   <Modal open size="sm" class="name-project" modalHeading="Name your project" primaryButtonText="Start writing" primaryButtonDisabled={!newName.trim() || naming}
-    preventCloseOnClickOutside selectorPrimaryFocus="#new-project-name" on:close={(e) => e.preventDefault()} on:submit={nameProject}>
+    secondaryButtonText={project.role === 'owner' && Date.now() - Date.parse(project.updatedAt) < 600_000 ? 'Discard this copy' : ''}
+    preventCloseOnClickOutside selectorPrimaryFocus="#new-project-name" on:close={(e) => e.preventDefault()} on:submit={nameProject} on:click:button--secondary={discardCopy}>
     <form on:submit|preventDefault={nameProject}>
       <TextInput id="new-project-name" labelText="Name" placeholder={project.name} helperText="This is your own copy of “{project.name}”. Pick a name for it." bind:value={newName} maxlength={100} />
       {#if nameError}<InlineNotification kind="error" lowContrast hideCloseButton title={nameError} />{/if}
