@@ -85,7 +85,7 @@
   <div class="toast"><InlineNotification kind="error" lowContrast title="Couldn't download your data" subtitle={error} on:close={() => (error = '')} /></div>
 {/if}
 
-<Modal
+<Modal preventCloseOnClickOutside={false}
   danger
   open={deleting}
   modalHeading="Delete your account?"

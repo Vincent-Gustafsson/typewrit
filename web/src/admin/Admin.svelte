@@ -224,7 +224,7 @@
   {/if}
 </div>
 
-<Modal
+<Modal preventCloseOnClickOutside={false}
   danger
   open={!!deleting}
   modalHeading={deleting ? `Delete ${deleting.name}?` : ''}
