@@ -10,6 +10,8 @@
   import ArrowDown from 'carbon-icons-svelte/lib/ArrowDown.svelte';
   import UserMultiple from 'carbon-icons-svelte/lib/UserMultiple.svelte';
   import Thumb from './Thumb.svelte';
+  import TemplateLibrary from './TemplateLibrary.svelte';
+  import Catalog from 'carbon-icons-svelte/lib/Catalog.svelte';
   import TypeIcon from '../lib/TypeIcon.svelte';
   import Welcome from './Welcome.svelte';
   import { openProject } from '../lib/session';
@@ -72,6 +74,7 @@
   }
   const others = (p: Project) => Math.max(0, (p.members ?? 1) - 1);
 
+  let libraryOpen = false;
   let action: { kind: 'create' | 'rename' | 'delete' | 'leave'; project?: Project } | undefined;
 
   let sharing: Project | undefined;
@@ -160,8 +163,11 @@
 
     {#if projects?.length}
       <div class="toolbar" class:drop={!welcome}>
-        <div class="search"><Search size="lg" placeholder="Search projects" labelText="Search projects" bind:value={query} /></div>
-        <Button class="btn-blue" icon={Add} on:click={() => start('create')}>New project</Button>
+        <div class="search"><Search size="xl" placeholder="Search projects" labelText="Search projects" bind:value={query} /></div>
+        <div class="buttons">
+          <Button class="btn-outline" icon={Catalog} on:click={() => (libraryOpen = true)}>Templates</Button>
+          <Button class="btn-blue" icon={Add} on:click={() => start('create')}>New project</Button>
+        </div>
       </div>
     {/if}
 
@@ -202,7 +208,10 @@
           <div class="stack" aria-hidden="true"><i></i><i></i><i><b></b><b></b><b></b><b></b></i></div>
           <h2>No projects yet</h2>
           <p>Create your first project and we'll start you off with a sample report. Or ask someone to share one with you.</p>
-          <Button class="btn-blue" icon={Add} on:click={() => start('create')}>Create your first project</Button>
+          <div class="buttons center">
+            <Button class="btn-blue" icon={Add} on:click={() => start('create')}>Create your first project</Button>
+            <Button class="btn-outline" icon={Catalog} on:click={() => (libraryOpen = true)}>Browse templates</Button>
+          </div>
         </div>
       {:else}
         {#if view === 'grid'}
@@ -266,13 +275,15 @@
 
 <Footer />
 
+{#if libraryOpen}<TemplateLibrary onclose={() => (libraryOpen = false)} />{/if}
+
 {#if sharing}
   <ShareDialog bind:open={shareOpen} projectId={sharing.id} projectName={sharing.name} me={user} role={sharing.role}
     onleft={() => { if (sharing) gone(sharing.id); shareOpen = false; }} />
 {/if}
 
 {#if action?.kind === 'create'}
-  <Modal
+  <Modal preventCloseOnClickOutside={false}
     open
     size="sm"
     class="modal-blue"
@@ -302,7 +313,7 @@
 
 {#if action?.kind === 'delete' || action?.kind === 'leave'}
   {@const leaving = action.kind === 'leave'}
-  <Modal
+  <Modal preventCloseOnClickOutside={false}
     open
     size="xs"
     danger
@@ -323,6 +334,8 @@
 <style>
   .home { min-height: calc(100vh - 48px); max-width: 1056px; margin: 0 auto; padding: 32px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
 
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  .buttons.center { justify-content: center; }
   .follow.waiting { visibility: hidden; }
   .follow.enter:not(.waiting) { animation: follow .5s cubic-bezier(.2, .8, .2, 1) backwards; }
   section.follow.enter:not(.waiting) { animation-delay: .1s; }
@@ -354,7 +367,7 @@
 
   .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)); gap: 24px 20px; }
   .card { display: flex; flex-direction: column; background: var(--cds-background); box-shadow: var(--surface-shadow); transition: box-shadow .15s; }
-  .card:hover, .card:focus-within { box-shadow: 0 0 0 2px var(--cds-focus), var(--surface-shadow); }
+  .card:hover, .card:focus-within { box-shadow: 0 0 0 2px var(--card-ring), var(--surface-shadow); }
   .preview { display: block; border-bottom: 1px solid var(--cds-border-subtle-01); background: #fff; }
   .meta { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0 12px 12px; }
   .meta :global(.type-icon) { margin-top: 2px; }

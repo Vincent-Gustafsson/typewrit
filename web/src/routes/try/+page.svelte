@@ -67,7 +67,7 @@
     onproject={(p) => crumb.set(p && { name: p.name, type: p.type })} />
 {/key}
 
-<Modal size="xs" open={!!asking} modalHeading={asking ? `Switch to ${label(asking)}?` : ''}
+<Modal preventCloseOnClickOutside={false} size="xs" open={!!asking} modalHeading={asking ? `Switch to ${label(asking)}?` : ''}
   primaryButtonText="Switch" secondaryButtonText="Keep editing"
   on:click:button--primary={confirm} on:click:button--secondary={() => (asking = undefined)} on:close={() => (asking = undefined)}>
   <p>The demo starts over with a {asking ? label(asking) : ''} example. What you've written here is not saved and will be lost.</p>

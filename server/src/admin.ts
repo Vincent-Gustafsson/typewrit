@@ -38,7 +38,11 @@ adminApi.get("/overview", async (c) => {
       (select coalesce(sum(compiles), 0) from demo_stats where day = (now() at time zone ${TZ})::date)::int as demo,
       (select count(*) from users)::int as users,
       (select count(*) from users where blocked_at is not null)::int as blocked,
-      (select count(*) from projects)::int as projects`;
+      (select count(*) from projects)::int as projects,
+      (select count(*) from templates where listing <> 'none')::int as templates,
+      (select count(*) from projects k join templates t on t.project_id = k.template_of where t.listing <> 'none')::int as template_uses,
+      (select count(*) from template_reports)::int as template_reports,
+      (select count(distinct project_id) from template_reports)::int as reported_templates`;
   const days = await sql`
     select to_char(day, 'YYYY-MM-DD') as day, users_total, active_users, new_users, editors, sessions, compiles, compiles_failed,
       compile_ms_p50, compile_ms_p95, session_minutes_p50
@@ -124,4 +128,32 @@ adminApi.get("/projects", async (c) => {
     where p.name ilike ${like(c.req.query("q"))} or u.name ilike ${like(c.req.query("q"))}
     order by p.updated_at desc limit 200`;
   return c.json({ rows, sampledAt: lastSampled() });
+});
+
+// The template library: what is listed, who owns it, and the reports against it (reports never say who sent them)
+adminApi.get("/templates", async (c) => {
+  const rows = await sql`
+    select t.project_id as id, t.name, t.type, t.listing, ${ms("t.updated_at")} as updated_at, u.name as owner,
+      (select count(*) from projects k where k.template_of = t.project_id)::int as uses,
+      coalesce((select json_agg(json_build_object('reason', r.reason, 'at', extract(epoch from r.created_at) * 1000) order by r.created_at desc)
+        from template_reports r where r.project_id = t.project_id), '[]'::json) as reports
+    from templates t
+    join project_members o on o.project_id = t.project_id and o.role = 'owner' join users u on u.id = o.user_id
+    where t.listing <> 'none'
+    order by (select count(*) from template_reports r where r.project_id = t.project_id) desc, t.updated_at desc limit 200`;
+  return c.json({ rows });
+});
+
+// Out of the library (the link keeps working for people who have it); the reports are settled with it
+adminApi.post("/templates/:id/unlist", async (c) => {
+  const id = c.req.param("id");
+  const [row] = await sql`update templates set listing = 'none', listed_at = null where project_id = ${id} and listing <> 'none' returning project_id`;
+  if (!row) return c.json({ error: "not found" }, 404);
+  await sql`delete from template_reports where project_id = ${id}`;
+  return c.body(null, 204);
+});
+
+adminApi.post("/templates/:id/dismiss", async (c) => {
+  await sql`delete from template_reports where project_id = ${c.req.param("id")}`;
+  return c.body(null, 204);
 });
