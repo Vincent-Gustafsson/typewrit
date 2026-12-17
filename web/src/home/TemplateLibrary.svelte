@@ -1,7 +1,8 @@
 <script lang="ts">
-  // The template library: what people chose to list (Share, Template link, Who can find it). Using one makes a new project and opens it asking for a name.
+  // Templates: yours first (Share, Template link), then what others listed in the library. One search and filter for both.
+  // Using one makes a new project and opens it asking for a name.
   import { untrack } from 'svelte';
-  import { Modal, Search, Dropdown, Button, InlineNotification, InlineLoading, TextArea } from 'carbon-components-svelte';
+  import { Modal, Search, Dropdown, Button, InlineNotification, InlineLoading, TextArea, OverflowMenu, OverflowMenuItem } from 'carbon-components-svelte';
   import Thumb from './Thumb.svelte';
   import TypeIcon from '../lib/TypeIcon.svelte';
   import { api, json, type LibraryTemplate } from '../lib/api';
@@ -12,37 +13,41 @@
   let query = $state('');
   let type = $state('any');
   let sort = $state('uses');
-  let items = $state<LibraryTemplate[] | undefined>();
+  let reload = $state(0);
+  let data = $state<{ mine: LibraryTemplate[]; library: LibraryTemplate[] } | undefined>();
   let error = $state('');
+  let note = $state('');
   let busy = $state('');
 
   const types = [{ id: 'any', text: 'All types' }, { id: 'latex', text: 'LaTeX' }, { id: 'typst', text: 'Typst' }, { id: 'markdown', text: 'Markdown' }];
   const sorts = [{ id: 'uses', text: 'Most used' }, { id: 'new', text: 'Newest' }];
+  const listings = { none: 'Link only', named: 'In the library', anonymous: 'In the library, anonymous' } as const;
 
   // Search as you type, once typing pauses; the latest answer wins
   let seq = 0;
   $effect(() => {
+    reload;
     const params = new URLSearchParams({ sort });
     if (query.trim()) params.set('q', query.trim());
     if (type !== 'any') params.set('type', type);
     const mine = ++seq;
-    const delay = untrack(() => (items ? 250 : 0)); // reading items here would re-run this effect each time the answer arrives
+    const delay = untrack(() => (data ? 250 : 0)); // reading data here would re-run this effect each time the answer arrives
     const timer = setTimeout(() => {
-      api<LibraryTemplate[]>(`/templates?${params}`).then(
-        (rows) => mine === seq && (items = rows),
-        (e) => mine === seq && ((error = (e as Error).message), (items ??= [])),
+      api<{ mine: LibraryTemplate[]; library: LibraryTemplate[] }>(`/templates?${params}`).then(
+        (rows) => mine === seq && (data = rows),
+        (e) => mine === seq && ((error = (e as Error).message), (data ??= { mine: [], library: [] })),
       );
     }, delay);
     return () => clearTimeout(timer);
   });
 
-  async function use(t: LibraryTemplate) {
+  async function use(t: LibraryTemplate, own: boolean) {
     if (busy) return;
     busy = t.token;
     error = '';
     try {
       const { projectId } = await api<{ projectId: string }>(`/templates/${t.token}/use`, { method: 'POST' });
-      api('/events', json('POST', { events: [{ name: 'template.used', props: { source: 'library' } }] })).catch(() => {});
+      api('/events', json('POST', { events: [{ name: 'template.used', props: { source: own ? 'mine' : 'library' } }] })).catch(() => {});
       onclose();
       openProject(projectId, t.name, '?name');
     } catch (e) {
@@ -51,9 +56,31 @@
     }
   }
 
+  async function copyLink(t: LibraryTemplate) {
+    try {
+      await navigator.clipboard.writeText(`${location.origin}/t/${t.token}`);
+      note = 'Link copied';
+    } catch {
+      error = "Couldn't copy the link.";
+    }
+  }
+
+  let deleting = $state<LibraryTemplate | undefined>();
+  async function remove() {
+    if (!deleting?.projectId || busy) return;
+    busy = 'delete';
+    try {
+      await api(`/projects/${deleting.projectId}/template`, { method: 'DELETE' });
+      deleting = undefined;
+      reload++;
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    busy = '';
+  }
+
   let reporting = $state<LibraryTemplate | undefined>();
   let reason = $state('');
-  let sent = $state(false);
   async function report() {
     if (!reporting || !reason.trim() || busy) return;
     busy = 'report';
@@ -61,16 +88,44 @@
       await api(`/templates/${reporting.token}/report`, json('POST', { reason }));
       reporting = undefined;
       reason = '';
-      sent = true;
+      note = "Thanks, we'll take a look.";
     } catch (e) {
       error = (e as Error).message;
     }
     busy = '';
   }
+
+  const filtered = $derived(query.trim() !== '' || type !== 'any');
 </script>
 
+{#snippet card(t: LibraryTemplate, own: boolean, i: number)}
+  <li class="card" style:--i={Math.min(i, 12)}>
+    <div class="preview"><Thumb src={t.hasThumb ? `/api/templates/${t.token}/thumbnail?v=${Date.parse(t.updatedAt)}` : ''} excerpt={t.excerpt} /></div>
+    <div class="meta">
+      <TypeIcon type={t.type} />
+      <div class="info">
+        <span class="name" title={t.name}>{t.name}</span>
+        <span class="sub">
+          {t.uses} {t.uses === 1 ? 'use' : 'uses'}{own && t.listing ? ` · ${listings[t.listing]}` : ''}{!own && t.author ? ` · by ${t.author}` : ''}
+        </span>
+      </div>
+      <OverflowMenu flipped size="sm" iconDescription="More" disabled={!!busy}>
+        {#if own}
+          <OverflowMenuItem text="Copy link" on:click={() => copyLink(t)} />
+          <OverflowMenuItem text="Delete template" danger on:click={() => (deleting = t)} />
+        {:else}
+          <OverflowMenuItem text="Report" on:click={() => ((reporting = t), (reason = ''))} />
+        {/if}
+      </OverflowMenu>
+    </div>
+    <div class="actions">
+      <Button class="btn-blue use" size="small" disabled={!!busy} on:click={() => use(t, own)}>{busy === t.token ? 'Opening…' : 'Use'}</Button>
+    </div>
+  </li>
+{/snippet}
+
 <Modal open passiveModal size="lg" class="library" modalHeading="Templates" on:close={onclose}>
-  <p class="intro">Start from a template someone shared. You get your own copy to change as you like.</p>
+  <p class="intro">Start from a template. You get your own copy to change as you like.</p>
   <div class="controls">
     <div class="search"><Search size="lg" placeholder="Search templates" labelText="Search templates" bind:value={query} /></div>
     <div class="pick"><Dropdown size="lg" hideLabel labelText="Type" items={types} bind:selectedId={type} /></div>
@@ -78,34 +133,25 @@
   </div>
 
   {#if error}<InlineNotification kind="error" lowContrast title="Didn't work" subtitle={error} on:close={() => (error = '')} />{/if}
-  {#if sent}<InlineNotification kind="success" lowContrast title="Thanks" subtitle="We'll take a look." on:close={() => (sent = false)} />{/if}
+  {#if note}<InlineNotification kind="success" lowContrast title={note} on:close={() => (note = '')} />{/if}
 
-  {#if !items}
+  {#if !data}
     <InlineLoading description="Loading templates…" />
-  {:else if !items.length}
+  {:else if !data.mine.length && !data.library.length}
     <div class="none">
-      <h3>{query.trim() || type !== 'any' ? 'No template matches.' : 'No templates yet'}</h3>
-      {#if !query.trim() && type === 'any'}<p>Share one yourself: open a project, then Share, Template link, and choose "In the library".</p>{/if}
+      <h3>{filtered ? 'No template matches.' : 'No templates yet'}</h3>
+      {#if !filtered}<p>Make one from any project: Share, Template link. Choose "In the library" to let others find it.</p>{/if}
     </div>
   {:else}
-    <ul class="cards">
-      {#each items as t, i (t.token)}
-        <li class="card" style:--i={Math.min(i, 12)}>
-          <div class="preview"><Thumb src={t.hasThumb ? `/api/templates/${t.token}/thumbnail?v=${Date.parse(t.updatedAt)}` : ''} excerpt={t.excerpt} /></div>
-          <div class="meta">
-            <TypeIcon type={t.type} />
-            <div class="info">
-              <span class="name" title={t.name}>{t.name}</span>
-              <span class="sub">{t.uses} {t.uses === 1 ? 'use' : 'uses'}{t.author ? ` · by ${t.author}` : ''}</span>
-            </div>
-          </div>
-          <div class="actions">
-            <Button class="btn-blue use" size="small" disabled={!!busy} on:click={() => use(t)}>{busy === t.token ? 'Opening…' : 'Use'}</Button>
-            <Button kind="ghost" size="small" class="report" disabled={!!busy} on:click={() => ((reporting = t), (reason = ''))}>Report</Button>
-          </div>
-        </li>
-      {/each}
-    </ul>
+    {#if data.mine.length}
+      <h3 class="section">Your templates</h3>
+      <ul class="cards">{#each data.mine as t, i (t.token)}{@render card(t, true, i)}{/each}</ul>
+    {/if}
+    {#if data.mine.length && data.library.length}<hr class="sep" />{/if}
+    {#if data.library.length}
+      {#if data.mine.length}<h3 class="section">Shared by others</h3>{/if}
+      <ul class="cards">{#each data.library as t, i (t.token)}{@render card(t, false, i)}{/each}</ul>
+    {/if}
   {/if}
 </Modal>
 
@@ -118,28 +164,35 @@
   </Modal>
 {/if}
 
+{#if deleting}
+  <Modal open danger size="xs" modalHeading={`Delete “${deleting.name}”?`} primaryButtonText="Delete" secondaryButtonText="Cancel" primaryButtonDisabled={!!busy}
+    selectorPrimaryFocus=".bx--btn--secondary" on:submit={remove} on:click:button--secondary={() => (deleting = undefined)} on:close={() => (deleting = undefined)}>
+    <p>The link stops working and it leaves the library. Projects already made from it are kept, and so is your own project.</p>
+  </Modal>
+{/if}
+
 <style>
   .intro { margin-bottom: 16px; color: var(--cds-text-secondary); }
   .intro.small { margin: 8px 0 0; font-size: 12px; }
   .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
   .search { flex: 1 1 240px; }
   .pick { flex: 0 0 180px; }
+  .section { font-size: 14px; font-weight: 600; line-height: 18px; margin: 0 0 16px; }
+  .sep { border: 0; border-top: 1px solid var(--cds-border-subtle-01); margin: 32px 0 24px; }
   .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 24px 20px; padding-bottom: 8px; }
   .card { display: flex; flex-direction: column; background: var(--cds-background); box-shadow: var(--surface-shadow); transition: box-shadow .15s;
     animation: rise .4s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(120ms + var(--i) * 35ms); }
   .card:hover, .card:focus-within { box-shadow: 0 0 0 2px var(--cds-focus), var(--surface-shadow); }
   .preview { border-bottom: 1px solid var(--cds-border-subtle-01); background: #fff; }
-  .meta { display: flex; align-items: flex-start; gap: 10px; padding: 12px 12px 4px; }
+  .meta { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0 4px 12px; }
   .meta :global(.type-icon) { margin-top: 2px; }
+  .meta :global(.bx--overflow-menu) { width: 32px; height: 40px; flex: none; }
   .info { flex: 1; min-width: 0; }
   .name { display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   .sub { display: block; margin-top: 2px; font-size: 12px; color: var(--cds-text-helper); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .actions { display: flex; align-items: center; gap: 4px; padding: 8px 8px 12px 12px; }
+  .actions { display: flex; padding: 8px 12px 12px; }
   /* Carbon buttons keep room for an icon on the right; here the label fills the button */
   .actions :global(.use) { flex: 1; min-width: 0; max-width: none; padding-right: 16px; justify-content: center; }
-  .actions :global(.report), .actions :global(.report:hover), .actions :global(.report:focus), .actions :global(.report:active) { color: var(--cds-text-secondary); }
-  .actions :global(.report:hover) { color: var(--cds-text-primary); }
-  .actions :global(.report) { flex: none; padding-right: 16px; }
   /* A centred dialog with margins, not the whole window; no empty strip on the right (Carbon reserves 20% there) */
   :global(.library .bx--modal-container) { width: min(1056px, calc(100vw - 48px)); max-width: none; height: auto; max-height: calc(100vh - 96px); }
   /* min-height 0: the grid row may shrink below its content, so the content scrolls inside the dialog instead of running off the window */
