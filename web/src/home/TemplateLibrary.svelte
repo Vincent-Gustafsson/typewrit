@@ -14,7 +14,6 @@
   let type = $state('any');
   let sort = $state('uses');
   let reload = $state(0);
-  let data = $state<{ mine: LibraryTemplate[]; library: LibraryTemplate[] } | undefined>();
   let error = $state('');
   let note = $state('');
   let busy = $state('');
@@ -24,23 +23,32 @@
   const listings = { none: 'Link only', named: 'Listed', anonymous: 'Listed, anonymous' } as const;
   const listingTitles = { none: 'Only people with the link can find it', named: 'In the library, with your name', anonymous: 'In the library, without your name' } as const;
 
-  // Search as you type, once typing pauses; the latest answer wins
-  let seq = 0;
+  // Everything is fetched once (a handful of templates) and searched here, so typing never waits for the server
+  let all = $state<{ mine: LibraryTemplate[]; library: LibraryTemplate[] } | undefined>();
   $effect(() => {
     reload;
-    const params = new URLSearchParams({ sort });
-    if (query.trim()) params.set('q', query.trim());
-    if (type !== 'any') params.set('type', type);
-    const mine = ++seq;
-    const delay = untrack(() => (data ? 250 : 0)); // reading data here would re-run this effect each time the answer arrives
-    const timer = setTimeout(() => {
-      api<{ mine: LibraryTemplate[]; library: LibraryTemplate[] }>(`/templates?${params}`).then(
-        (rows) => mine === seq && (data = rows),
-        (e) => mine === seq && ((error = (e as Error).message), (data ??= { mine: [], library: [] })),
-      );
-    }, delay);
-    return () => clearTimeout(timer);
+    api<{ mine: LibraryTemplate[]; library: LibraryTemplate[] }>('/templates?sort=new').then(
+      (rows) => (all = rows),
+      (e) => ((error = (e as Error).message), (all ??= { mine: [], library: [] })),
+    );
   });
+
+  // The cards appear once the dialog has finished opening, and only the first showing animates
+  let ready = $state(false);
+  let settled = $state(false);
+  $effect(() => {
+    const t1 = setTimeout(() => (ready = true), 260);
+    const t2 = setTimeout(() => (settled = true), 1100);
+    return () => (clearTimeout(t1), clearTimeout(t2));
+  });
+
+  function pick(list: LibraryTemplate[]) {
+    const q = query.trim().toLowerCase();
+    return list
+      .filter((t) => (type === 'any' || t.type === type) && (!q || t.name.toLowerCase().includes(q) || (t.author ?? '').toLowerCase().includes(q)))
+      .sort((a, b) => (sort === 'uses' ? b.uses - a.uses : 0) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  }
+  const data = $derived(ready && all ? { mine: pick(all.mine), library: pick(all.library) } : undefined);
 
   let confirming = $state<{ t: LibraryTemplate; own: boolean } | undefined>();
   async function use(t: LibraryTemplate, own: boolean) {
@@ -102,7 +110,7 @@
 </script>
 
 {#snippet card(t: LibraryTemplate, own: boolean, i: number)}
-  <li class="card" style:--i={Math.min(i, 12)}>
+  <li class="card" class:still={settled} style:--i={Math.min(i, 12)}>
     <button class="preview" class:busy={busy === t.token} aria-label={`Use ${t.name}`} disabled={!!busy} onclick={() => (confirming = { t, own })}>
       <Thumb src={t.hasThumb ? `/api/templates/${t.token}/thumbnail?v=${Date.parse(t.updatedAt)}` : ''} excerpt={t.excerpt} />
       {#if own && t.listing}<span class="badge" title={listingTitles[t.listing]}>{listings[t.listing]}</span>{/if}
@@ -130,15 +138,15 @@
 <Modal open passiveModal size="lg" class="library" modalHeading="Templates" on:close={onclose}>
   <div class="controls">
     <div class="search"><Search size="lg" placeholder="Search templates" labelText="Search templates" bind:value={query} /></div>
-    <div class="pick"><Dropdown size="lg" hideLabel labelText="Type" items={types} bind:selectedId={type} /></div>
-    <div class="pick"><Dropdown size="lg" hideLabel labelText="Sort" items={sorts} bind:selectedId={sort} /></div>
+    <div class="pick"><Dropdown type="inline" size="sm" hideLabel labelText="Type" items={types} bind:selectedId={type} /></div>
+    <div class="pick"><Dropdown type="inline" size="sm" hideLabel labelText="Sort" items={sorts} bind:selectedId={sort} /></div>
   </div>
 
   {#if error}<InlineNotification kind="error" lowContrast title="Didn't work" subtitle={error} on:close={() => (error = '')} />{/if}
   {#if note}<InlineNotification kind="success" lowContrast title={note} on:close={() => (note = '')} />{/if}
 
   {#if !data}
-    <InlineLoading description="Loading templates…" />
+    {#if ready}<InlineLoading description="Loading templates…" />{/if}
   {:else if !data.mine.length && !data.library.length}
     <div class="none">
       <h3>{filtered ? 'No template matches.' : 'No templates yet'}</h3>
@@ -185,7 +193,11 @@
   .intro.small { margin: 8px 0 0; font-size: 12px; }
   .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
   .search { flex: 1 1 240px; }
-  .pick { flex: 0 0 180px; }
+  .controls { align-items: center; }
+  .pick { flex: 0 0 auto; }
+  .pick :global(.bx--dropdown) { background: none; }
+  .pick :global(.bx--list-box__field) { padding-left: 8px; }
+  .pick :global(.bx--list-box__label) { font-size: 14px; font-weight: 600; color: var(--cds-text-primary); }
   .section { font-size: 14px; font-weight: 600; line-height: 18px; margin: 0 0 16px; }
   .sep { border: 0; border-top: 1px solid var(--cds-border-subtle-01); margin: 32px 0 24px; }
   /* The same cards as the project list; a click on one asks first, then makes your copy */
@@ -210,6 +222,7 @@
   :global(.library .bx--modal-content) { padding: 0 32px 24px; margin-bottom: 0; min-height: 0; overflow-y: auto; }
   :global(.library .bx--modal-header) { padding: 24px 32px 16px; }
   /* The dialog opens like every other (Carbon's own transition); the cards then follow one after another */
+  .card.still { animation: none; }
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
   @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
   .none { padding: 48px 0; text-align: center; color: var(--cds-text-secondary); }
