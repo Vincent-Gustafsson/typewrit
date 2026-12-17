@@ -163,7 +163,7 @@
 
     {#if projects?.length}
       <div class="toolbar" class:drop={!welcome}>
-        <div class="search"><Search size="lg" placeholder="Search projects" labelText="Search projects" bind:value={query} /></div>
+        <div class="search"><Search size="xl" placeholder="Search projects" labelText="Search projects" bind:value={query} /></div>
         <div class="buttons">
           <Button class="btn-outline" icon={Catalog} on:click={() => (libraryOpen = true)}>Templates</Button>
           <Button class="btn-blue" icon={Add} on:click={() => start('create')}>New project</Button>
