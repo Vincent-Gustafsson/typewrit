@@ -29,7 +29,10 @@ export type Me =
 export type Role = 'owner' | 'editor' | 'viewer';
 export type Member = { id: string; name: string; role: Role };
 export type Invite = { role: 'editor' | 'viewer'; token: string };
-export type LibraryTemplate = { token: string; name: string; type: ProjectType; uses: number; updatedAt: string; hasThumb: boolean; excerpt: string | null; author: string | null };
+export type LibraryTemplate = {
+  token: string; name: string; type: ProjectType; uses: number; updatedAt: string; hasThumb: boolean; excerpt: string | null; author?: string | null;
+  projectId?: string; listing?: 'none' | 'named' | 'anonymous'; // only on my own
+};
 export type Template = { token: string; updatedAt: string; uses: number; listing: 'none' | 'named' | 'anonymous' };
 export type ProjectType = 'latex' | 'typst' | 'markdown';
 export type Project = {

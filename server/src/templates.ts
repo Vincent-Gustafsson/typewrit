@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Hono } from "hono";
-import { and, desc, eq, ilike, ne, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, ne, or, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import type { Identity, User } from "./auth.ts";
 import { projectFiles } from "./collab.ts";
@@ -116,13 +116,14 @@ const reportAllowed = (userId: string) => {
 };
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, "\\$&");
 
-// /api/templates: the library (listed templates), and using a template
+// /api/templates: my templates and the library (everyone else's listed ones), and using a template
 export const templatesApi = new Hono<Env>()
-  // ?q= (name), ?type=, ?sort=uses|new
+  // ?q= (name), ?type=, ?sort=uses|new  ->  { mine, library }
   .get("/", async (c) => {
+    const me = c.get("user").id;
     const q = (c.req.query("q") ?? "").trim().slice(0, 100);
     const type = c.req.query("type");
-    const where = [ne(templates.listing, "none")];
+    const where = [or(eq(projectMembers.userId, me), ne(templates.listing, "none"))!];
     if (q) where.push(ilike(templates.name, `%${escapeLike(q)}%`));
     if (type === "latex" || type === "typst" || type === "markdown") where.push(eq(templates.type, type));
     const rows = await db
@@ -130,14 +131,18 @@ export const templatesApi = new Hono<Env>()
         token: templates.token, name: templates.name, type: templates.type, uses: usesOf, updatedAt: templates.updatedAt,
         hasThumb: templates.hasThumb, excerpt: sql<string | null>`left(${templates.excerpt}, 600)`,
         author: sql<string | null>`case when ${templates.listing} = 'named' then ${users.name} end`,
+        projectId: templates.projectId, listing: templates.listing, ownerId: projectMembers.userId,
       })
       .from(templates)
       .innerJoin(projectMembers, and(eq(projectMembers.projectId, templates.projectId), eq(projectMembers.role, "owner")))
       .innerJoin(users, eq(users.id, projectMembers.userId))
       .where(and(...where))
-      .orderBy(c.req.query("sort") === "new" ? desc(templates.listedAt) : desc(usesOf), desc(templates.listedAt))
-      .limit(60);
-    return c.json(rows);
+      .orderBy(c.req.query("sort") === "new" ? desc(sql`coalesce(${templates.listedAt}, ${templates.createdAt})`) : desc(usesOf), desc(templates.updatedAt))
+      .limit(200);
+    // Mine come with what the owner needs (project, listing); the others without any id
+    const mine = rows.filter((r) => r.ownerId === me).map(({ ownerId, author, ...r }) => r);
+    const library = rows.filter((r) => r.ownerId !== me).slice(0, 60).map(({ ownerId, projectId, listing, ...r }) => r);
+    return c.json({ mine, library });
   })
   .get("/:token/thumbnail", async (c) => {
     const [t] = await db.select({ id: templates.projectId, has: templates.hasThumb }).from(templates).where(eq(templates.token, c.req.param("token")));
@@ -150,6 +155,7 @@ export const templatesApi = new Hono<Env>()
     const [t] = await db.select({ id: templates.projectId }).from(templates)
       .where(and(eq(templates.token, c.req.param("token")), ne(templates.listing, "none")));
     if (!t) return c.json({ error: "not found" }, 404);
+    if ((await roleIn(t.id, c.get("user").id)) === "owner") return c.json({ error: "That's your own template." }, 403);
     const { reason } = (await c.req.json().catch(() => ({}))) as { reason?: unknown };
     const text = typeof reason === "string" ? reason.trim() : "";
     if (!text || text.length > 500) return c.json({ error: "Say what is wrong, in 500 characters or fewer." }, 400);
