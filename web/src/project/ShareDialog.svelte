@@ -50,6 +50,16 @@
       template = await api<Template>(`/projects/${projectId}/template`, { method: 'POST' });
       if (created) api('/events', json('POST', { events: [{ name: 'template.created' }] })).catch(() => {});
     });
+  const listings = [
+    { id: 'none', text: 'Link only' },
+    { id: 'named', text: 'In the library, with my name' },
+    { id: 'anonymous', text: 'In the library, anonymously' },
+  ];
+  const setListing = (listing: Template['listing']) =>
+    attempt(async () => {
+      template = await api<Template>(`/projects/${projectId}/template/listing`, json('PUT', { listing }));
+      api('/events', json('POST', { events: [{ name: 'template.listing', props: { listing } }] })).catch(() => {});
+    });
   const turnOffTemplate = () =>
     attempt(async () => { await api(`/projects/${projectId}/template`, { method: 'DELETE' }); template = null; });
   const turnOff = (r: Invite['role']) =>
@@ -101,6 +111,13 @@
           <Button kind="ghost" size="small" icon={LinkIcon} on:click={() => saveTemplate(true)}>Create template link</Button>
         {/if}
       </div>
+      {#if template}
+        <div class="listing">
+          <Dropdown size="sm" labelText="Who can find it" selectedId={template.listing} items={listings}
+            on:select={(e) => e.detail.selectedId !== template?.listing && setListing(e.detail.selectedId as Template['listing'])} />
+          <p class="hint">In the library, every logged-in person can find it and see its name, with your name if you choose. People can report it.</p>
+        </div>
+      {/if}
       {#if template}<p class="hint">Snapshot from {new Date(template.updatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · used {template.uses} {template.uses === 1 ? 'time' : 'times'}</p>{/if}
     </section>
   {/if}
@@ -142,6 +159,8 @@
   .link-role { flex: none; width: 72px; font-size: 14px; }
   .copy { flex: 1; min-width: 0; }
   .copy :global(.bx--form-item), .copy :global(.bx--text-input-wrapper) { width: 100%; }
+  .listing { margin-top: 12px; }
+  .listing .hint { margin: 4px 0 0; }
   .off { flex: 1; font-size: 14px; color: var(--cds-text-helper); }
   .member { display: flex; align-items: center; gap: 12px; }
   .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }

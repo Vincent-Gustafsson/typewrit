@@ -92,6 +92,7 @@ export const projectTemplateApi = new Hono<Env>()
     }
     const listedAt = listing === "none" ? null : t.listing === "none" ? sql`now()` : templates.listedAt;
     const [row] = await db.update(templates).set({ listing: listing as (typeof LISTINGS)[number], listedAt }).where(eq(templates.projectId, id)).returning(info);
+    if (listing === "none") await db.delete(templateReports).where(eq(templateReports.projectId, id)); // out of the library: its reports are settled
     return c.json(row);
   })
   .delete("/:id/template", async (c) => {
