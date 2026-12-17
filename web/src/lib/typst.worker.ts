@@ -1,7 +1,6 @@
-// Compiles Typst in a Web Worker: the project's files in, SVG pages (or a PDF) and diagnostics out
-import { createTypstCompiler, createTypstRenderer, initOptions, loadFonts, MemoryAccessModel, type TypstCompiler, type TypstRenderer } from '@myriaddreamin/typst.ts';
+// Compiles Typst in a Web Worker: the project's files in, a PDF and diagnostics out
+import { createTypstCompiler, initOptions, loadFonts, MemoryAccessModel, type TypstCompiler } from '@myriaddreamin/typst.ts';
 import compilerWasm from '@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm?url';
-import rendererWasm from '@myriaddreamin/typst-ts-renderer/pkg/typst_ts_renderer_bg.wasm?url';
 import type { TypstRequest, TypstResult, TypstDiagnostic } from './typst';
 
 const FONTS = [
@@ -38,19 +37,15 @@ const registry = {
   },
 };
 
-let ready: Promise<[TypstCompiler, TypstRenderer]> | undefined;
-async function start(): Promise<[TypstCompiler, TypstRenderer]> {
+let ready: Promise<TypstCompiler> | undefined;
+async function start(): Promise<TypstCompiler> {
   const fonts = await Promise.all(FONTS.map((f) => get(`/typst/fonts/${f}`)));
   const compiler = createTypstCompiler();
-  const renderer = createTypstRenderer();
-  await Promise.all([
-    compiler.init({
-      getModule: () => compilerWasm,
-      beforeBuild: [loadFonts(fonts, { assets: false }), initOptions.withAccessModel(access), initOptions.withPackageRegistry(registry)],
-    }),
-    renderer.init({ getModule: () => rendererWasm }),
-  ]);
-  return [compiler, renderer];
+  await compiler.init({
+    getModule: () => compilerWasm,
+    beforeBuild: [loadFonts(fonts, { assets: false }), initOptions.withAccessModel(access), initOptions.withPackageRegistry(registry)],
+  });
+  return compiler;
 }
 
 const texts = new Map<string, string>(); // what the compiler has now, by path
@@ -104,18 +99,12 @@ async function handle(req: TypstRequest) {
   const t = performance.now();
   let out: TypstResult;
   try {
-    const [compiler, renderer] = await (ready ??= start().catch((e) => { ready = undefined; throw e; }));
+    const compiler = await (ready ??= start().catch((e) => { ready = undefined; throw e; }));
     await sync(compiler, req);
-    const r = await compiler.compile({ mainFilePath: `/${req.main}`, format: req.pdf ? 1 : 0, diagnostics: 'full' });
+    const r = await compiler.compile({ mainFilePath: `/${req.main}`, format: 1, diagnostics: 'full' });
     const diagnostics = ((r.diagnostics ?? []) as Raw[]).map(diagnostic);
     out = { seq: req.seq, ms: performance.now() - t, diagnostics };
-    if (r.result && req.pdf) out.pdf = r.result;
-    else if (r.result) {
-      out.svg = await renderer.renderSvg({
-        format: 'vector', artifactContent: r.result,
-        data_selection: { body: true, defs: true, css: true, js: false },
-      });
-    }
+    if (r.result) out.pdf = r.result;
     await compiler.evictCache(30);
   } catch (e) {
     out = { seq: req.seq, ms: performance.now() - t, diagnostics: [], failure: String((e as Error)?.message ?? e) };

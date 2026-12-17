@@ -12,10 +12,10 @@ export type TypstDiagnostic = {
   msg: string;
 };
 export type TypstRequest = {
-  seq: number; projectId: string; main: string; pdf: boolean;
+  seq: number; projectId: string; main: string;
   texts: Record<string, string>; blobs: Record<string, string>;
 };
-export type TypstResult = { seq: number; ms: number; diagnostics: TypstDiagnostic[]; svg?: string; pdf?: Uint8Array; failure?: string };
+export type TypstResult = { seq: number; ms: number; diagnostics: TypstDiagnostic[]; pdf?: Uint8Array; failure?: string };
 export type TypstFiles = Pick<TypstRequest, 'main' | 'texts' | 'blobs'>;
 
 export class Typst {
@@ -31,11 +31,11 @@ export class Typst {
     };
   }
 
-  async compile(files: TypstFiles, pdf = false): Promise<TypstResult> {
+  async compile(files: TypstFiles): Promise<TypstResult> {
     const seq = ++this.seq;
     return new Promise((resolve) => {
       this.waiting.set(seq, resolve);
-      this.worker.postMessage({ ...files, seq, projectId: this.projectId, pdf } satisfies TypstRequest);
+      this.worker.postMessage({ ...files, seq, projectId: this.projectId } satisfies TypstRequest);
     });
   }
 
