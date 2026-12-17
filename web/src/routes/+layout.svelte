@@ -110,7 +110,7 @@
   const route = $derived.by(() => {
     if (!routeId) return '';
     if (isDoc || isTry) return routeId;
-    if (status === 'out') return routeId === '/' ? '/landing' : routeId === '/join/[token]' ? '/join/:token' : '/login';
+    if (status === 'out') return routeId === '/' ? '/landing' : routeId === '/join/[token]' ? '/join/:token' : routeId === '/t/[token]' ? '/t/:token' : '/login';
     if (status !== 'in') return '';
     if (!signedUp) return '/welcome';
     if (signedUp.blocked) return '/paused';

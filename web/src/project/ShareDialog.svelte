@@ -3,7 +3,7 @@
   // open: after logging in they join with that role. The owner changes roles and removes people; others can leave.
   import { Modal, Button, ContainedList, ContainedListItem, UserAvatar, Tag, InlineNotification, Dropdown, CopyInput, OverflowMenu, OverflowMenuItem } from 'carbon-components-svelte';
   import LinkIcon from 'carbon-icons-svelte/lib/Link.svelte';
-  import { api, json, type Invite, type Member, type Role } from '../lib/api';
+  import { api, json, type Invite, type Member, type Role, type Template } from '../lib/api';
   import { colorOf, initialsOf } from '../lib/people';
 
   export let open = false;
@@ -20,11 +20,15 @@
 
   let members: Member[] = [];
   let invites: Invite[] = [];
+  let template: Template | null = null;
   let error = '';
 
   export async function refresh() {
     members = await api<Member[]>(`/projects/${projectId}/members`).catch(() => members);
-    if (owner) invites = await api<Invite[]>(`/projects/${projectId}/invites`).catch(() => invites);
+    if (owner) {
+      invites = await api<Invite[]>(`/projects/${projectId}/invites`).catch(() => invites);
+      template = await api<Template | null>(`/projects/${projectId}/template`).catch(() => template);
+    }
   }
   $: if (open) refresh();
 
@@ -40,6 +44,14 @@
   }
   const makeLink = (r: Invite['role'], reset = false) =>
     attempt(async () => { invites = await api<Invite[]>(`/projects/${projectId}/invites`, json('POST', { role: r, reset })); });
+  const templateUrl = (t: Template) => `${location.origin}/t/${t.token}`;
+  const saveTemplate = (created: boolean) =>
+    attempt(async () => {
+      template = await api<Template>(`/projects/${projectId}/template`, { method: 'POST' });
+      if (created) api('/events', json('POST', { events: [{ name: 'template.created' }] })).catch(() => {});
+    });
+  const turnOffTemplate = () =>
+    attempt(async () => { await api(`/projects/${projectId}/template`, { method: 'DELETE' }); template = null; });
   const turnOff = (r: Invite['role']) =>
     attempt(async () => { invites = await api<Invite[]>(`/projects/${projectId}/invites/${r}`, { method: 'DELETE' }); });
   const setRole = (m: Member, r: Role) =>
@@ -73,6 +85,23 @@
           {/if}
         </div>
       {/each}
+    </section>
+    <section class="links">
+      <h3>Template link</h3>
+      <p class="hint">Anyone with the link gets their own copy of the project as it is now (anyone with the link can read it). Later changes don't show up until you update the template.</p>
+      <div class="link-row">
+        {#if template}
+          <div class="copy"><CopyInput hideLabel labelText="Template link" value={templateUrl(template)} size="sm" feedback="Link copied" iconDescription="Copy link" /></div>
+          <OverflowMenu flipped size="sm" iconDescription="More">
+            <OverflowMenuItem text="Update to the project as it is now" on:click={() => saveTemplate(false)} />
+            <OverflowMenuItem text="Turn off" on:click={turnOffTemplate} />
+          </OverflowMenu>
+        {:else}
+          <span class="off">Off</span>
+          <Button kind="ghost" size="small" icon={LinkIcon} on:click={() => saveTemplate(true)}>Create template link</Button>
+        {/if}
+      </div>
+      {#if template}<p class="hint">Snapshot from {new Date(template.updatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</p>{/if}
     </section>
   {/if}
   {#if error}<InlineNotification kind="error" lowContrast title="" subtitle={error} on:close={() => (error = '')} />{/if}

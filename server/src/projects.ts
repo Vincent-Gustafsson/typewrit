@@ -8,7 +8,7 @@ import type { Identity, User } from "./auth.ts";
 import { FIRST_FILE, storeFiles, storeSample, tellProject } from "./collab.ts";
 import { db } from "./db/index.ts";
 import { PROJECT_TYPES, projectMembers, projects, type ProjectType } from "./db/schema.ts";
-import { blobPath, pdfPath, projectDir, safePath, thumbPath } from "./files.ts";
+import { blobPath, pdfPath, projectDir, safePath, templateDir, thumbPath } from "./files.ts";
 import { diskLow, fullMessage, MAX_PROJECTS, ownerOf, projectsMessage, QUOTA, quotaMessage, storageUsed } from "./storage.ts";
 import { storeThumbnail } from "./thumbs.ts";
 
@@ -131,6 +131,7 @@ projectsApi.delete("/:id", async (c) => {
   if (role !== "owner") return c.json({ error: "only the owner can delete a project" }, 403);
   await db.delete(projects).where(eq(projects.id, id));
   await rm(projectDir(id), { recursive: true, force: true });
+  await rm(templateDir(id), { recursive: true, force: true });
   return c.body(null, 204);
 });
 

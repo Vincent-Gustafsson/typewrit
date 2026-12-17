@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { sql } from "./db/index.ts";
 import { endUserSessions, type User } from "./auth.ts";
 import { closeConnections } from "./collab.ts";
-import { projectDir } from "./files.ts";
+import { projectDir, templateDir } from "./files.ts";
 import { deleteKeycloakUser, keycloakAdmin, providerUsers } from "./keycloak.ts";
 import { projectEntries } from "./sharing.ts";
 import { MAX_PROJECTS, projectsOwned, QUOTA, storageUsed } from "./storage.ts";
@@ -20,7 +20,10 @@ export async function deleteAccount(id: string) {
   if (!row) return null;
   await endUserSessions(id);
   closeConnections((projectId, userId) => userId === id || owned.includes(projectId));
-  for (const p of owned) await rm(projectDir(p), { recursive: true, force: true });
+  for (const p of owned) {
+    await rm(projectDir(p), { recursive: true, force: true });
+    await rm(templateDir(p), { recursive: true, force: true });
+  }
   let keycloak: string;
   try {
     keycloak = await deleteKeycloakUser(id);

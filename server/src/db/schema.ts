@@ -89,6 +89,20 @@ export const projectInvites = pgTable(
   ],
 );
 
+// A project's template: a frozen snapshot of its files, openable by anyone with the link (one per project, same token after an update)
+export const templates = pgTable("templates", {
+  projectId: uuid("project_id").primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+  token: text("token").notNull().unique(),
+  name: text("name").notNull(),
+  type: text("type", { enum: PROJECT_TYPES }).notNull(),
+  engine: text("engine", { enum: ["pdflatex", "xelatex", "lualatex"] }),
+  mainFile: text("main_file"),
+  state: bytea("state").notNull(), // the Yjs document; uploads are in PROJECTS_DIR/.templates/<project id>/<sha256>
+  bytes: bigint("bytes", { mode: "number" }).notNull(), // state + uploads: counted in the owner's quota
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // The project's files as one Yjs document (Y.Map "files": path -> Y.Text | { blob, size })
 export const documents = pgTable("documents", {
   projectId: uuid("project_id").primaryKey().references(() => projects.id, { onDelete: "cascade" }),
