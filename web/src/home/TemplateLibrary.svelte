@@ -87,8 +87,8 @@
     </div>
   {:else}
     <ul class="cards">
-      {#each items as t (t.token)}
-        <li class="card">
+      {#each items as t, i (t.token)}
+        <li class="card" style:--i={Math.min(i, 12)}>
           <div class="preview"><Thumb src={t.hasThumb ? `/api/templates/${t.token}/thumbnail?v=${Date.parse(t.updatedAt)}` : ''} excerpt={t.excerpt} /></div>
           <div class="meta">
             <TypeIcon type={t.type} />
@@ -123,7 +123,9 @@
   .search { flex: 1 1 240px; }
   .pick { flex: 0 0 180px; }
   .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 24px 20px; padding-bottom: 8px; }
-  .card { display: flex; flex-direction: column; background: var(--cds-background); box-shadow: var(--surface-shadow); }
+  .card { display: flex; flex-direction: column; background: var(--cds-background); box-shadow: var(--surface-shadow); transition: box-shadow .15s;
+    animation: rise .4s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(120ms + var(--i) * 35ms); }
+  .card:hover, .card:focus-within { box-shadow: 0 0 0 2px var(--cds-focus), var(--surface-shadow); }
   .preview { border-bottom: 1px solid var(--cds-border-subtle-01); background: #fff; }
   .meta { display: flex; align-items: flex-start; gap: 10px; padding: 12px 12px 4px; }
   .meta :global(.type-icon) { margin-top: 2px; }
@@ -131,6 +133,11 @@
   .name { display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   .sub { display: block; margin-top: 2px; font-size: 12px; color: var(--cds-text-helper); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .actions { display: flex; align-items: center; gap: 4px; padding: 8px 8px 12px 12px; }
+  /* The modal itself: a short rise and a slight grow, then the cards follow one after another */
+  :global(.library .bx--modal-container) { animation: pop .3s cubic-bezier(.2, .8, .2, 1) backwards; }
+  @keyframes pop { from { opacity: 0; transform: translateY(16px) scale(.98); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+  @media (prefers-reduced-motion: reduce) { .card, :global(.library .bx--modal-container) { animation: none; } }
   .none { padding: 48px 0; text-align: center; color: var(--cds-text-secondary); }
   .none h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; color: var(--cds-text-primary); }
 </style>
