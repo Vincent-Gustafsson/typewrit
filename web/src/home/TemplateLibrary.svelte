@@ -4,7 +4,6 @@
   import { untrack } from 'svelte';
   import { Modal, Search, Dropdown, InlineNotification, InlineLoading, TextArea, OverflowMenu, OverflowMenuItem } from 'carbon-components-svelte';
   import Thumb from './Thumb.svelte';
-  import Add from 'carbon-icons-svelte/lib/Add.svelte';
   import TypeIcon from '../lib/TypeIcon.svelte';
   import { api, json, type LibraryTemplate } from '../lib/api';
   import { openProject } from '../lib/session';
@@ -42,8 +41,10 @@
     return () => clearTimeout(timer);
   });
 
+  let confirming = $state<{ t: LibraryTemplate; own: boolean } | undefined>();
   async function use(t: LibraryTemplate, own: boolean) {
     if (busy) return;
+    confirming = undefined;
     busy = t.token;
     error = '';
     try {
@@ -101,10 +102,9 @@
 
 {#snippet card(t: LibraryTemplate, own: boolean, i: number)}
   <li class="card" style:--i={Math.min(i, 12)}>
-    <button class="preview" class:busy={busy === t.token} aria-label={`Use ${t.name}`} disabled={!!busy} onclick={() => use(t, own)}>
+    <button class="preview" class:busy={busy === t.token} aria-label={`Use ${t.name}`} disabled={!!busy} onclick={() => (confirming = { t, own })}>
       <Thumb src={t.hasThumb ? `/api/templates/${t.token}/thumbnail?v=${Date.parse(t.updatedAt)}` : ''} excerpt={t.excerpt} />
-      <span class="use" aria-hidden="true"><Add size={24} /></span>
-    </button>
+          </button>
     <div class="meta">
       <TypeIcon type={t.type} />
       <div class="info">
@@ -155,6 +155,13 @@
   {/if}
 </Modal>
 
+{#if confirming}
+  <Modal open size="xs" class="modal-blue" modalHeading={`Use “${confirming.t.name}”?`} primaryButtonText="Make my copy" secondaryButtonText="Cancel"
+    on:submit={() => use(confirming!.t, confirming!.own)} on:click:button--secondary={() => (confirming = undefined)} on:close={() => (confirming = undefined)}>
+    <p>This makes your own copy as a new project. You'll name it next.</p>
+  </Modal>
+{/if}
+
 {#if reporting}
   <Modal open size="sm" modalHeading="Report this template" primaryButtonText="Send report" secondaryButtonText="Cancel" primaryButtonDisabled={!reason.trim() || !!busy}
     on:submit={report} on:click:button--secondary={() => (reporting = undefined)} on:close={() => (reporting = undefined)}>
@@ -179,19 +186,14 @@
   .pick { flex: 0 0 180px; }
   .section { font-size: 14px; font-weight: 600; line-height: 18px; margin: 0 0 16px; }
   .sep { border: 0; border-top: 1px solid var(--cds-border-subtle-01); margin: 32px 0 24px; }
-  /* The same cards as the project list; a plus appears on the thumbnail on hover, and a click makes your copy */
+  /* The same cards as the project list; a click on one asks first, then makes your copy */
   .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)); gap: 24px 20px; padding-bottom: 8px; }
   .card { display: flex; flex-direction: column; background: var(--cds-background); box-shadow: var(--surface-shadow); transition: box-shadow .15s;
     animation: rise .4s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(120ms + var(--i) * 35ms); }
   .card:hover, .card:focus-within { box-shadow: 0 0 0 2px var(--cds-focus), var(--surface-shadow); }
   .preview { position: relative; display: block; width: 100%; padding: 0; border: 0; border-bottom: 1px solid var(--cds-border-subtle-01); background: #fff; cursor: pointer; outline: none; }
   .preview:disabled { cursor: default; }
-  .use { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--blue-bg); color: #fff;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, .3); opacity: 0; transform: translate(-50%, -50%) scale(.85); transition: opacity .15s, transform .15s; pointer-events: none; }
-  .use :global(svg) { fill: currentColor; }
-  .preview:hover .use, .preview:focus-visible .use { opacity: 1; transform: translate(-50%, -50%); }
-  .preview.busy .use { opacity: 1; animation: pulse 1s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .5; } }
+  .preview.busy { opacity: .6; }
   .meta { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0 12px 12px; }
   .meta :global(.type-icon) { margin-top: 2px; }
   .meta :global(.bx--overflow-menu) { width: 32px; height: 40px; flex: none; }
@@ -201,12 +203,13 @@
   /* A centred dialog with margins, not the whole window; no empty strip on the right (Carbon reserves 20% there) */
   :global(.library .bx--modal-container) { width: min(1056px, calc(100vw - 48px)); max-width: none; height: auto; max-height: calc(100vh - 96px); }
   /* min-height 0: the grid row may shrink below its content, so the content scrolls inside the dialog instead of running off the window */
-  :global(.library .bx--modal-content) { padding-right: 1rem; margin-bottom: 0; min-height: 0; overflow-y: auto; }
+  :global(.library .bx--modal-content) { padding: 0 32px 24px; margin-bottom: 0; min-height: 0; overflow-y: auto; }
+  :global(.library .bx--modal-header) { padding: 24px 32px 16px; }
   /* The modal itself: a short rise and a slight grow, then the cards follow one after another */
   :global(.library .bx--modal-container) { animation: pop .3s cubic-bezier(.2, .8, .2, 1) backwards; }
   @keyframes pop { from { opacity: 0; transform: translateY(16px) scale(.98); } }
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
-  @media (prefers-reduced-motion: reduce) { .card, :global(.library .bx--modal-container) { animation: none; } .use { transition: none; animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .card, :global(.library .bx--modal-container) { animation: none; } }
   .none { padding: 48px 0; text-align: center; color: var(--cds-text-secondary); }
   .none h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; color: var(--cds-text-primary); }
 </style>
