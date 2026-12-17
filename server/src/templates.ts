@@ -118,12 +118,15 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, "\\$&");
 
 // /api/templates: my templates and the library (everyone else's listed ones), and using a template
 export const templatesApi = new Hono<Env>()
-  // ?q= (name), ?type=, ?sort=uses|new  ->  { mine, library }
+  // ?q= (name), ?type=, ?sort=uses|new, ?scope=mine|library (only that half is filled)  ->  { mine, library }
   .get("/", async (c) => {
     const me = c.get("user").id;
     const q = (c.req.query("q") ?? "").trim().slice(0, 100);
     const type = c.req.query("type");
+    const scope = c.req.query("scope");
     const where = [or(eq(projectMembers.userId, me), ne(templates.listing, "none"))!];
+    if (scope === "mine") where.push(eq(projectMembers.userId, me));
+    if (scope === "library") where.push(ne(projectMembers.userId, me), ne(templates.listing, "none"));
     if (q) where.push(ilike(templates.name, `%${escapeLike(q)}%`));
     if (type === "latex" || type === "typst" || type === "markdown") where.push(eq(templates.type, type));
     const rows = await db
