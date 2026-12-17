@@ -21,7 +21,8 @@
 
   const types = [{ id: 'any', text: 'All types' }, { id: 'latex', text: 'LaTeX' }, { id: 'typst', text: 'Typst' }, { id: 'markdown', text: 'Markdown' }];
   const sorts = [{ id: 'uses', text: 'Most used' }, { id: 'new', text: 'Newest' }];
-  const listings = { none: 'Link only', named: 'In the library', anonymous: 'In the library, anonymous' } as const;
+  const listings = { none: 'Link only', named: 'Listed', anonymous: 'Listed, anonymous' } as const;
+  const listingTitles = { none: 'Only people with the link can find it', named: 'In the library, with your name', anonymous: 'In the library, without your name' } as const;
 
   // Search as you type, once typing pauses; the latest answer wins
   let seq = 0;
@@ -104,13 +105,14 @@
   <li class="card" style:--i={Math.min(i, 12)}>
     <button class="preview" class:busy={busy === t.token} aria-label={`Use ${t.name}`} disabled={!!busy} onclick={() => (confirming = { t, own })}>
       <Thumb src={t.hasThumb ? `/api/templates/${t.token}/thumbnail?v=${Date.parse(t.updatedAt)}` : ''} excerpt={t.excerpt} />
-          </button>
+      {#if own && t.listing}<span class="badge" title={listingTitles[t.listing]}>{listings[t.listing]}</span>{/if}
+    </button>
     <div class="meta">
       <TypeIcon type={t.type} />
       <div class="info">
         <span class="name" title={t.name}>{t.name}</span>
         <span class="sub">
-          {t.uses} {t.uses === 1 ? 'use' : 'uses'}{own && t.listing ? ` · ${listings[t.listing]}` : ''}{!own && t.author ? ` · by ${t.author}` : ''}
+          {t.uses} {t.uses === 1 ? 'use' : 'uses'}{!own && t.author ? ` · by ${t.author}` : ''}
         </span>
       </div>
       <OverflowMenu flipped size="sm" iconDescription="More" disabled={!!busy}>
@@ -194,6 +196,8 @@
   .preview { position: relative; display: block; width: 100%; padding: 0; border: 0; border-bottom: 1px solid var(--cds-border-subtle-01); background: #fff; cursor: pointer; outline: none; }
   .preview:disabled { cursor: default; }
   .preview.busy { opacity: .6; }
+  /* Your own templates say who can find them, on the thumbnail where there is room */
+  .badge { position: absolute; top: 8px; left: 8px; padding: 2px 8px; background: rgba(22, 22, 22, .82); color: #fff; font-size: 12px; line-height: 16px; }
   .meta { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0 12px 12px; }
   .meta :global(.type-icon) { margin-top: 2px; }
   .meta :global(.bx--overflow-menu) { width: 32px; height: 40px; flex: none; }

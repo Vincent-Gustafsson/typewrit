@@ -50,11 +50,11 @@ body { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; }
 .btn-blue.bx--btn .bx--btn__icon, .modal-blue .bx--btn--primary .bx--btn__icon { fill: #fff; }
 .btn-blue.bx--btn:disabled, .modal-blue .bx--btn--primary:disabled { background: var(--cds-layer-accent-01); color: var(--cds-text-helper); }
 .modal-blue .bx--modal-content { overflow: visible; }
-/* An outline in the text colour: white in the dark theme, black in the light one; it fills on hover (the text turns to the page colour) */
-.btn-outline.bx--btn { background: transparent; color: var(--cds-text-primary); border: 1px solid var(--cds-text-primary); }
-.btn-outline.bx--btn:hover, .btn-outline.bx--btn:active { background: var(--cds-text-primary); color: var(--cds-background); }
-.btn-outline.bx--btn:focus { box-shadow: inset 0 0 0 1px var(--cds-focus), inset 0 0 0 2px var(--cds-background); border-color: var(--cds-focus); }
-.btn-outline.bx--btn .bx--btn__icon { fill: currentColor; }
+/* The home page's blue as an outline in both themes (Carbon's tertiary button is white in the dark theme); it fills on hover */
+.btn-blue-outline.bx--btn { background: transparent; color: var(--blue-bg); border: 1px solid var(--blue-bg); }
+.btn-blue-outline.bx--btn:hover, .btn-blue-outline.bx--btn:active { background: var(--blue-bg); color: #fff; }
+.btn-blue-outline.bx--btn:focus { box-shadow: inset 0 0 0 1px var(--cds-focus), inset 0 0 0 2px var(--cds-background); border-color: var(--cds-focus); }
+.btn-blue-outline.bx--btn .bx--btn__icon { fill: currentColor; }
 .bx--modal .bx--modal-footer { display: flex; justify-content: flex-end; gap: 8px; height: auto; padding: 8px 16px 24px; }
 .bx--modal .bx--btn--secondary { background: transparent; color: var(--cds-text-primary); box-shadow: inset 0 0 0 1px var(--cds-border-strong-01); }
 .bx--modal .bx--btn--secondary:hover { background: var(--cds-layer-hover-01); }
