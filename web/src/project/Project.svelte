@@ -299,7 +299,7 @@
   let typstAgain = false;
   let typstTimer: ReturnType<typeof setTimeout> | undefined;
   $: if (typst && files && !engine) {
-    engine = new Typst(id);
+    engine = new Typst(id, !!guest);
     files.observeDeep(() => {
       clearTimeout(typstTimer);
       typstTimer = setTimeout(typstCompile, 300);

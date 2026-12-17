@@ -12,7 +12,7 @@ export type TypstDiagnostic = {
   msg: string;
 };
 export type TypstRequest = {
-  seq: number; projectId: string; main: string;
+  seq: number; projectId: string; main: string; guest: boolean;
   texts: Record<string, string>; blobs: Record<string, string>;
 };
 export type TypstResult = { seq: number; ms: number; diagnostics: TypstDiagnostic[]; pdf?: Uint8Array; failure?: string };
@@ -23,7 +23,7 @@ export class Typst {
   private seq = 0;
   private waiting = new Map<number, (r: TypstResult) => void>();
 
-  constructor(private projectId: string) {
+  constructor(private projectId: string, private guest = false) {
     this.worker.onerror = (ev) => reportError(new Error(ev.message || 'Typst worker error'), 'typst worker');
     this.worker.onmessage = ({ data }: MessageEvent<TypstResult>) => {
       this.waiting.get(data.seq)?.(data);
@@ -35,7 +35,7 @@ export class Typst {
     const seq = ++this.seq;
     return new Promise((resolve) => {
       this.waiting.set(seq, resolve);
-      this.worker.postMessage({ ...files, seq, projectId: this.projectId } satisfies TypstRequest);
+      this.worker.postMessage({ ...files, seq, projectId: this.projectId, guest: this.guest } satisfies TypstRequest);
     });
   }
 

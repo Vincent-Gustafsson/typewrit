@@ -20,13 +20,14 @@ const get = async (path: string) => {
 // Packages are fetched while compiling, which is synchronous: hence a synchronous request (fine in a worker)
 const access = new MemoryAccessModel();
 const packages = new Map<string, string | undefined>();
+let guest = false; // a guest (the demo) gets only packages the server already has
 const registry = {
   resolve(spec: { namespace: string; name: string; version: string }, context: { untar(data: Uint8Array, cb: (path: string, data: Uint8Array, mtime: number) => void): void }) {
     if (spec.namespace !== 'preview') return undefined;
     const key = `${spec.name}-${spec.version}`;
     if (packages.has(key)) return packages.get(key);
     const req = new XMLHttpRequest();
-    req.open('GET', `/api/typst/packages/preview/${key}.tar.gz`, false);
+    req.open('GET', `/api/typst/${guest ? 'guest/' : ''}packages/preview/${key}.tar.gz`, false);
     req.overrideMimeType('text/plain; charset=x-user-defined');
     req.send();
     if (req.status !== 200) return undefined; // not remembered: a later compile tries again
@@ -76,6 +77,9 @@ async function sync(compiler: TypstCompiler, req: TypstRequest) {
 
 type Raw = { package: string; path: string; range: string; severity: string; message: string };
 function diagnostic(d: Raw): TypstDiagnostic {
+  // A guest only gets packages the server already has; say what to do instead of "package not found"
+  const missing = guest && d.message.match(/^package not found \(searched for (@preview\/[^)]+)\)/);
+  if (missing) d = { ...d, message: `${missing[1]} isn't available in the demo. Log in to use any Typst package.` };
   const m = d.range.match(/^(\d+):(\d+)-(\d+):(\d+)$/);
   // The in-memory file system says "access denied" for files that aren't there
   if (/access denied/.test(d.message) && m && !d.package && m[1] === m[3]) {
@@ -101,6 +105,7 @@ async function handle(req: TypstRequest) {
   try {
     const compiler = await (ready ??= start().catch((e) => { ready = undefined; throw e; }));
     await sync(compiler, req);
+    guest = req.guest;
     const r = await compiler.compile({ mainFilePath: `/${req.main}`, format: 1, diagnostics: 'full' });
     const diagnostics = ((r.diagnostics ?? []) as Raw[]).map(diagnostic);
     out = { seq: req.seq, ms: performance.now() - t, diagnostics };
