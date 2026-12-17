@@ -9,6 +9,7 @@ import { TOS_VERSION, authApi, authenticated, cleanupSessions, findUser, oidcCon
 import { projectsApi } from "./projects.ts";
 import { typstApi, typstFontsApi } from "./typst.ts";
 import { invitesApi, sharingApi } from "./sharing.ts";
+import { projectTemplateApi, templatesApi } from "./templates.ts";
 import { closeStalePresence, collab } from "./collab.ts";
 import { backfillThumbnails } from "./thumbs.ts";
 import { countSignup, eventsApi, startJobs } from "./metrics.ts";
@@ -101,6 +102,8 @@ api.use("*", requireUser);
 api.route("/projects", projectsApi);
 api.route("/projects", sharingApi);
 api.route("/invites", invitesApi);
+api.route("/projects", projectTemplateApi);
+api.route("/templates", templatesApi);
 api.route("/typst", typstApi);
 api.route("/events", eventsApi);
 api.route("/admin", adminApi);

@@ -99,6 +99,34 @@
       "when": 1797422550724,
       "tag": "0013_demo_stats",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797545232480,
+      "tag": "0014_templates",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797546282497,
+      "tag": "0015_template_uses",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797547183817,
+      "tag": "0016_template_library",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797548135814,
+      "tag": "0017_template_copies",
+      "breakpoints": true
     }
   ]
 }

@@ -2,7 +2,8 @@
   // /p/:id: files | editor | preview. The files are the project's Yjs document, owned by the server (Hocuspocus over /collab).
   import { onDestroy, tick } from 'svelte';
   import { goto } from '$app/navigation';
-  import { Splitter, Button, InlineLoading, InlineNotification, Link, HeaderGlobalAction, UserAvatarGroup, UserAvatar } from 'carbon-components-svelte';
+  import { Splitter, Button, InlineLoading, InlineNotification, Link, HeaderGlobalAction, UserAvatarGroup, UserAvatar, Modal, TextInput } from 'carbon-components-svelte';
+  import { page } from '$app/state';
   import Share from 'carbon-icons-svelte/lib/Share.svelte';
   import Loading from './Loading.svelte';
   import { opening } from '../lib/session';
@@ -65,6 +66,38 @@
 
   let project: Project | undefined = guest ? demoProject(guest) : undefined;
   let notFound = false;
+  // A project made from a template link opens asking for its own name first
+  let namePrompt = !guest && page.url.searchParams.has('name');
+  let newName = '';
+  let nameError = '';
+  let naming = false;
+  async function nameProject() {
+    const name = newName.trim();
+    if (!name || naming) return;
+    naming = true;
+    nameError = '';
+    try {
+      await api(`/projects/${id}`, json('PATCH', { name }));
+      loadProject();
+      namePrompt = false;
+      goto(page.url.pathname, { replaceState: true });
+    } catch (e) {
+      nameError = (e as Error).message;
+      naming = false;
+    }
+  }
+  // Changed your mind: the copy is deleted again. Only offered while the project is new, so a hand-typed ?name can't delete an old one.
+  async function discardCopy() {
+    if (naming) return;
+    naming = true;
+    try {
+      await api(`/projects/${id}`, { method: 'DELETE' });
+      goto('/', { replaceState: true });
+    } catch (e) {
+      nameError = (e as Error).message;
+      naming = false;
+    }
+  }
   function loadProject() {
     if (guest) return;
     api<Project>(`/projects/${id}`)
@@ -491,7 +524,7 @@
   // Once files and the editor are there; not for viewers, who have no toolbar or tree menu
   let tipsOpen = false;
   let tipsStarted = false;
-  $: if (showTips && files && editor && project && !viewOnly && !tipsStarted) {
+  $: if (showTips && files && editor && project && !viewOnly && !tipsStarted && !namePrompt) {
     tipsStarted = true;
     setTimeout(() => (tipsOpen = true), 800);
   }
@@ -779,6 +812,17 @@
 
 {#if tipsOpen}<Tips {tips} ondone={tipsDone} />{/if}
 
+{#if namePrompt && project && !loadingScreen}
+  <Modal open size="sm" class="name-project" modalHeading="Name your project" primaryButtonText="Start writing" primaryButtonDisabled={!newName.trim() || naming}
+    secondaryButtonText={project.role === 'owner' && Date.now() - Date.parse(project.updatedAt) < 600_000 ? 'Discard this copy' : ''}
+    preventCloseOnClickOutside selectorPrimaryFocus="#new-project-name" on:close={(e) => e.preventDefault()} on:submit={nameProject} on:click:button--secondary={discardCopy}>
+    <form on:submit|preventDefault={nameProject}>
+      <TextInput id="new-project-name" labelText="Name" placeholder={project.name} helperText="This is your own copy of “{project.name}”. Pick a name for it." bind:value={newName} maxlength={100} />
+      {#if nameError}<InlineNotification kind="error" lowContrast hideCloseButton title={nameError} />{/if}
+    </form>
+  </Modal>
+{/if}
+
 <div class="shell">
 <Splitter bind:size={treeSize} bind:collapsed={treeCollapsed} min="160px" max="480px" collapsedSize="48px"
   separatorLabel="Resize file tree" on:resize={saveTree}>
@@ -905,6 +949,8 @@
     background: var(--cds-border-strong-01); opacity: 0;
     transition: opacity .15s, background-color .15s;
   }
+  :global(.name-project .bx--modal-close) { display: none; }
+  :global(.name-project .bx--modal-container) { max-width: 440px; }
   .shell :global(.bx--splitter__separator:hover::before),
   .shell :global(.bx--splitter__separator:focus-visible::before) { opacity: 1; }
   .shell :global(.bx--splitter__separator--hover::before),

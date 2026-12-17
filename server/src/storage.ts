@@ -36,7 +36,7 @@ async function folderBytes(dir: string) {
   return bytes;
 }
 
-/** Bytes of the projects a user owns: their uploads (blobs) and their documents (the text, in Postgres) */
+/** Bytes of the projects a user owns: their uploads (blobs) and their documents (the text, in Postgres), and their templates */
 export async function storageUsed(userId: string) {
   const rows = await pg<{ id: string; doc: number }[]>`
     select pm.project_id as id, coalesce(octet_length(d.state), 0)::int as doc
@@ -44,7 +44,10 @@ export async function storageUsed(userId: string) {
     where pm.user_id = ${userId} and pm.role = 'owner'`;
   let bytes = 0;
   for (const r of rows) bytes += Number(r.doc) + (await folderBytes(join(projectDir(r.id), ".typewrit", "blobs")));
-  return bytes;
+  const [t] = await pg<{ n: number }[]>`
+    select coalesce(sum(t.bytes), 0)::float8 as n from templates t
+    join project_members pm on pm.project_id = t.project_id and pm.role = 'owner' where pm.user_id = ${userId}`;
+  return bytes + Number(t.n);
 }
 
 let checked = { at: 0, low: false };

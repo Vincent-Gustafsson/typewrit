@@ -35,6 +35,8 @@
   </ul>
   <p>We can pause or remove an account, or a project, that breaks these rules or puts the service or other people at risk. We'll tell you why when we can.</p>
 
+  <p>If you list a template in the library, anyone logged in can see and copy it. Only list work that is yours to share, and nothing that breaks the rules above. Others can report a template, and we can take any template out of the library without notice.</p>
+
   <p>To keep typewrit fair and running for everyone, there are limits. Today an account can own up to 100 projects and keep up to 500 MB of uploads and documents in the projects it owns (what collaborators upload to your project counts for you); one uploaded file can be at most 20 MB. Your usage is shown in the account menu. When you reach a limit you can't upload more or make new projects until you free some space, but you can keep writing. If the service itself runs low on space, uploads and LaTeX compiles may stop for a while. We may change the limits, and we'll tell you if they get smaller.</p>
 
   <h2>5. A free service, run with care but without promises</h2>

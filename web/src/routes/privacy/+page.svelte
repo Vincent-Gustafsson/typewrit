@@ -27,7 +27,7 @@
         <td>Until you delete your account.</td>
       </tr>
       <tr>
-        <td><strong>Your projects.</strong> Names, files and uploads, and who has access with which role. Also a small picture of the first page of each project, and for Markdown projects the first lines of the text, shown on your project list.</td>
+        <td><strong>Your projects.</strong> Names, files and uploads, and who has access with which role. Also a small picture of the first page of each project, and for Markdown projects the first lines of the text, shown on your project list. If you make a template link for a project, a copy of its files as they were then is kept until you turn the link off, and anyone with the link can read it. If you also list the template in the library, every logged-in person can find, read and copy it, with your name next to it if you chose that. Turn the listing or the link off and it leaves the library; copies people already made are theirs and stay.</td>
         <td>That is the service: storing, compiling and showing your work, and sharing it.</td>
         <td>Until you delete the project or your account.</td>
       </tr>
@@ -86,6 +86,7 @@
     <li><strong>Cloudflare</strong> delivers typewrit to your browser (traffic and encryption). It sees the requests, including your IP address, as any network provider does.</li>
     <li><strong>Our hosting.</strong> typewrit runs on servers operated by a third party who helps us host it. They can technically reach the servers but only handle the data on our behalf.</li>
     <li><strong>Other sites you load.</strong> If you put an image from another website in a Markdown document, your browser (and anyone previewing the document) fetches it from that website, which then sees the IP address. Typst packages and fonts are fetched by our server, not your browser.</li>
+    <li><strong>Everyone logged in</strong> sees the templates you list in the library (its name, a picture of the first page, how often it was used and, only if you chose it, your name). A report about a template stores the template, what the reporter wrote and when, never who wrote it, and is deleted when the template leaves the library or is deleted.</li>
   </ul>
   <p>We don't sell data, we don't show ads, and we don't give your data to anyone else unless the law requires it.</p>
 

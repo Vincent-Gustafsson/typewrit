@@ -37,6 +37,9 @@
     { label: 'Failed compiles', value: String(failed), delta: change(failed, sum(before, (d) => d.compiles_failed)), good: false, sub: compiles ? `${Math.round((failed / compiles) * 100)}% of compiles` : '' },
     { label: 'Demo compiles', value: String(demoSum(demoNow, 'compiles')), delta: change(demoSum(demoNow, 'compiles'), demoSum(demoBefore, 'compiles')), good: true,
       sub: `${overview.today.demo} today · ${demoSum(demoNow, 'limited')} refused` },
+    { label: 'Templates in the library', value: String(overview.today.templates), delta: null, good: true, sub: `${overview.today.template_uses} ${overview.today.template_uses === 1 ? 'copy' : 'copies'} made` },
+    { label: 'Template reports', value: String(overview.today.template_reports), delta: null, good: false,
+      sub: `on ${overview.today.reported_templates} ${overview.today.reported_templates === 1 ? 'template' : 'templates'}` },
   ]);
   const used = $derived(overview.storage ? overview.storage.files_bytes + overview.storage.database_bytes : null);
   const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
@@ -159,7 +162,7 @@
     </div>
   </div>
 
-  <div class="metrics">
+  <div class="metrics-box"><div class="metrics">
     {#each metrics as m}
       <div class="metric">
         <span class="label">{m.label}</span>
@@ -177,7 +180,7 @@
       <strong>{bytes(used)}</strong>
       <span class="foot">{#if overview.storage}{bytes(overview.storage.volume_free_bytes)} free · as of {timeFmt.format(overview.storage.at)}{/if}</span>
     </div>
-  </div>
+  </div></div>
 
   <section class="card">
     <header><h2>People per day</h2><span class="legend"><i class="soft"></i>Active<i></i>Editing</span></header>
@@ -241,8 +244,10 @@
   .ranges button:hover:not(.on) { color: var(--text); }
   .ranges button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 
-  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1px; border: 1px solid var(--border); border-radius: 8px; background: var(--border); overflow: hidden; }
-  .metric { display: flex; flex-direction: column; gap: 6px; padding: 20px 24px; background: var(--card); }
+  /* The box clips the tiles' bottom and left lines at its edge, so a short last row leaves no hole */
+  .metrics-box { border: 1px solid var(--border); border-radius: 8px; background: var(--card); overflow: hidden; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin: 0 0 -1px -1px; }
+  .metric { display: flex; flex-direction: column; gap: 6px; padding: 20px 24px; background: var(--card); border-bottom: 1px solid var(--border); border-left: 1px solid var(--border); }
   .label { font-size: 14px; font-weight: 600; color: var(--muted); }
   .metric strong { font-size: 36px; font-weight: 600; line-height: 44px; }
   .foot { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: 12px; color: var(--muted); }

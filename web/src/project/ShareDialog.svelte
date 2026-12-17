@@ -3,7 +3,7 @@
   // open: after logging in they join with that role. The owner changes roles and removes people; others can leave.
   import { Modal, Button, ContainedList, ContainedListItem, UserAvatar, Tag, InlineNotification, Dropdown, CopyInput, OverflowMenu, OverflowMenuItem } from 'carbon-components-svelte';
   import LinkIcon from 'carbon-icons-svelte/lib/Link.svelte';
-  import { api, json, type Invite, type Member, type Role } from '../lib/api';
+  import { api, json, type Invite, type Member, type Role, type Template } from '../lib/api';
   import { colorOf, initialsOf } from '../lib/people';
 
   export let open = false;
@@ -20,11 +20,15 @@
 
   let members: Member[] = [];
   let invites: Invite[] = [];
+  let template: Template | null = null;
   let error = '';
 
   export async function refresh() {
     members = await api<Member[]>(`/projects/${projectId}/members`).catch(() => members);
-    if (owner) invites = await api<Invite[]>(`/projects/${projectId}/invites`).catch(() => invites);
+    if (owner) {
+      invites = await api<Invite[]>(`/projects/${projectId}/invites`).catch(() => invites);
+      template = await api<Template | null>(`/projects/${projectId}/template`).catch(() => template);
+    }
   }
   $: if (open) refresh();
 
@@ -40,6 +44,24 @@
   }
   const makeLink = (r: Invite['role'], reset = false) =>
     attempt(async () => { invites = await api<Invite[]>(`/projects/${projectId}/invites`, json('POST', { role: r, reset })); });
+  const templateUrl = (t: Template) => `${location.origin}/t/${t.token}`;
+  const saveTemplate = (created: boolean) =>
+    attempt(async () => {
+      template = await api<Template>(`/projects/${projectId}/template`, { method: 'POST' });
+      if (created) api('/events', json('POST', { events: [{ name: 'template.created' }] })).catch(() => {});
+    });
+  const listings = [
+    { id: 'none', text: 'Link only' },
+    { id: 'named', text: 'In the library, with my name' },
+    { id: 'anonymous', text: 'In the library, anonymously' },
+  ];
+  const setListing = (listing: Template['listing']) =>
+    attempt(async () => {
+      template = await api<Template>(`/projects/${projectId}/template/listing`, json('PUT', { listing }));
+      api('/events', json('POST', { events: [{ name: 'template.listing', props: { listing } }] })).catch(() => {});
+    });
+  const turnOffTemplate = () =>
+    attempt(async () => { await api(`/projects/${projectId}/template`, { method: 'DELETE' }); template = null; });
   const turnOff = (r: Invite['role']) =>
     attempt(async () => { invites = await api<Invite[]>(`/projects/${projectId}/invites/${r}`, { method: 'DELETE' }); });
   const setRole = (m: Member, r: Role) =>
@@ -56,7 +78,7 @@
   {#if owner}
     <section class="links">
       <h3>Invite links</h3>
-      <p class="hint">Anyone with a link can join after logging in. Send it to the people you write with.</p>
+      <p class="hint">Anyone with a link can join after logging in. Send it to the people you write with. New link makes the old one stop working.</p>
       {#each linkRoles as r}
         {@const invite = invites.find((i) => i.role === r)}
         <div class="link-row">
@@ -64,7 +86,7 @@
           {#if invite}
             <div class="copy"><CopyInput hideLabel labelText="{roleNames[r]} link" value={url(invite)} size="sm" feedback="Link copied" iconDescription="Copy link" /></div>
             <OverflowMenu flipped size="sm" iconDescription="More">
-              <OverflowMenuItem text="New link (the old one stops working)" on:click={() => makeLink(r, true)} />
+              <OverflowMenuItem text="New link" on:click={() => makeLink(r, true)} />
               <OverflowMenuItem text="Turn off" on:click={() => turnOff(r)} />
             </OverflowMenu>
           {:else}
@@ -73,6 +95,30 @@
           {/if}
         </div>
       {/each}
+    </section>
+    <section class="links">
+      <h3>Template link</h3>
+      <p class="hint">Anyone with the link gets their own copy of the project as it is now (anyone with the link can read it). Later changes don't show up until you choose Update template, which keeps the link.</p>
+      <div class="link-row">
+        {#if template}
+          <div class="copy"><CopyInput hideLabel labelText="Template link" value={templateUrl(template)} size="sm" feedback="Link copied" iconDescription="Copy link" /></div>
+          <OverflowMenu flipped size="sm" iconDescription="More">
+            <OverflowMenuItem text="Update template" on:click={() => saveTemplate(false)} />
+            <OverflowMenuItem text="Turn off" on:click={turnOffTemplate} />
+          </OverflowMenu>
+        {:else}
+          <span class="off">Off</span>
+          <Button kind="ghost" size="small" icon={LinkIcon} on:click={() => saveTemplate(true)}>Create template link</Button>
+        {/if}
+      </div>
+      {#if template}
+        <div class="listing">
+          <Dropdown size="sm" labelText="Who can find it" selectedId={template.listing} items={listings}
+            on:select={(e) => e.detail.selectedId !== template?.listing && setListing(e.detail.selectedId as Template['listing'])} />
+          <p class="hint">In the library, every logged-in person can find it and see its name, with your name if you choose. People can report it.</p>
+        </div>
+      {/if}
+      {#if template}<p class="hint">Snapshot from {new Date(template.updatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · used {template.uses} {template.uses === 1 ? 'time' : 'times'}</p>{/if}
     </section>
   {/if}
   {#if error}<InlineNotification kind="error" lowContrast title="" subtitle={error} on:close={() => (error = '')} />{/if}
@@ -113,6 +159,8 @@
   .link-role { flex: none; width: 72px; font-size: 14px; }
   .copy { flex: 1; min-width: 0; }
   .copy :global(.bx--form-item), .copy :global(.bx--text-input-wrapper) { width: 100%; }
+  .listing { margin-top: 12px; }
+  .listing .hint { margin: 4px 0 0; }
   .off { flex: 1; font-size: 14px; color: var(--cds-text-helper); }
   .member { display: flex; align-items: center; gap: 12px; }
   .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
