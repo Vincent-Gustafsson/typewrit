@@ -147,6 +147,7 @@ async function jobs() {
   await sql`delete from presence where connected_at < now() - interval '24 months'`;
   await sql`delete from compiles where started_at < now() - interval '24 months'`;
   await sql`delete from events where at < now() - interval '24 months'`;
+  await sql`delete from template_reports where created_at < now() - interval '90 days'`;
 }
 
 const ACTIVITY = [

@@ -100,9 +100,21 @@ export const templates = pgTable("templates", {
   state: bytea("state").notNull(), // the Yjs document; uploads are in PROJECTS_DIR/.templates/<project id>/<sha256>
   bytes: bigint("bytes", { mode: "number" }).notNull(), // state + uploads: counted in the owner's quota
   uses: integer("uses").notNull().default(0), // projects made from it (a plain count, nobody recorded)
+  listing: text("listing", { enum: ["none", "named", "anonymous"] }).notNull().default("none"), // in the library: with the owner's name (looked up live), or without
+  listedAt: timestamp("listed_at", { withTimezone: true }),
+  hasThumb: boolean("has_thumb").notNull().default(false), // the project's thumbnail at snapshot time, in the template folder
+  excerpt: text("excerpt"), // Markdown: the start of the text, as the project's excerpt
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Reports about listed templates: what and when, never who
+export const templateReports = pgTable("template_reports", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("template_reports_project_idx").on(t.projectId)]);
 
 // The project's files as one Yjs document (Y.Map "files": path -> Y.Text | { blob, size })
 export const documents = pgTable("documents", {

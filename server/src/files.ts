@@ -15,6 +15,7 @@ export function safePath(path: string) {
 }
 // A template's uploads (a frozen copy, so deleting the file from the project doesn't break the template)
 export const templateBlobPath = (id: string, blob: string) => join(root, ".templates", id, blob);
+export const templateThumbPath = (id: string) => join(root, ".templates", id, "thumb.png");
 export const templateDir = (id: string) => join(root, ".templates", id);
 // The last PDF that compiled; a failed compile leaves it, so the preview keeps it
 export const pdfPath = (id: string) => join(root, id, ".typewrit", "output.pdf");
