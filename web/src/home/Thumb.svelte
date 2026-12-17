@@ -1,19 +1,20 @@
 <script lang="ts">
   // The project's thumbnail: the same image for everyone in it. Markdown has no page, so its card shows the start of the text.
-  let { id, thumbAt, excerpt = null }: { id: string; thumbAt: string | null; excerpt?: string | null } = $props();
+  // src: an image to show as is (a template in the library); otherwise the project's own thumbnail
+  let { id = '', thumbAt = null, excerpt = null, src = '' }: { id?: string; thumbAt?: string | null; excerpt?: string | null; src?: string } = $props();
   let loaded = $state(false);
   let html = $state('');
   let width = $state(188);
 
   // Markdown is rendered by the same code as the preview, loaded only when a card needs it
   $effect(() => {
-    if (thumbAt || !excerpt) return;
+    if (src || thumbAt || !excerpt) return;
     const text = excerpt;
     import('../lib/markdown').then(({ renderMarkdown, isExternal }) => {
       html = renderMarkdown(text, {
         image: (src) => {
           const blob = src.match(/^blob:([0-9a-f]{64})$/)?.[1];
-          if (blob) return `/api/projects/${id}/blobs/${blob}`;
+          if (blob) return id ? `/api/projects/${id}/blobs/${blob}` : '';
           return isExternal(src) ? src : '';
         },
       });
@@ -22,8 +23,8 @@
 </script>
 
 <div class="thumb" aria-hidden="true" bind:clientWidth={width}>
-  {#if thumbAt}
-    <img src="/api/projects/{id}/thumbnail?v={Date.parse(thumbAt)}" alt="" loading="lazy" class:loaded onload={() => (loaded = true)} />
+  {#if src || thumbAt}
+    <img src={src || `/api/projects/${id}/thumbnail?v=${Date.parse(thumbAt!)}`} alt="" loading="lazy" class:loaded onload={() => (loaded = true)} />
   {:else if html}
     <div class="text" style:transform="scale({width / 520})">{@html html}</div>
     <div class="fade"></div>
