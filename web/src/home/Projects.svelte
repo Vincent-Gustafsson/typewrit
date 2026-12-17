@@ -283,7 +283,7 @@
 {/if}
 
 {#if action?.kind === 'create'}
-  <Modal
+  <Modal preventCloseOnClickOutside={false}
     open
     size="sm"
     class="modal-blue"
@@ -313,7 +313,7 @@
 
 {#if action?.kind === 'delete' || action?.kind === 'leave'}
   {@const leaving = action.kind === 'leave'}
-  <Modal
+  <Modal preventCloseOnClickOutside={false}
     open
     size="xs"
     danger

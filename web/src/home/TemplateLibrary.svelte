@@ -115,7 +115,7 @@
           {t.uses} {t.uses === 1 ? 'use' : 'uses'}{!own && t.author ? ` · by ${t.author}` : ''}
         </span>
       </div>
-      <OverflowMenu flipped direction="top" size="sm" iconDescription="More" disabled={!!busy}>
+      <OverflowMenu flipped portalMenu={false} size="sm" iconDescription="More" disabled={!!busy}>
         {#if own}
           <OverflowMenuItem text="Copy link" on:click={() => copyLink(t)} />
           <OverflowMenuItem text="Delete template" danger on:click={() => (deleting = t)} />
@@ -158,14 +158,14 @@
 </Modal>
 
 {#if confirming}
-  <Modal open size="xs" class="modal-blue" modalHeading={`Use “${confirming.t.name}”?`} primaryButtonText="Make my copy" secondaryButtonText="Cancel"
+  <Modal preventCloseOnClickOutside={false} open size="xs" class="modal-blue" modalHeading={`Use “${confirming.t.name}”?`} primaryButtonText="Make my copy" secondaryButtonText="Cancel"
     on:submit={() => use(confirming!.t, confirming!.own)} on:click:button--secondary={() => (confirming = undefined)} on:close={() => (confirming = undefined)}>
     <p>This makes your own copy as a new project. You'll name it next.</p>
   </Modal>
 {/if}
 
 {#if reporting}
-  <Modal open size="sm" modalHeading="Report this template" primaryButtonText="Send report" secondaryButtonText="Cancel" primaryButtonDisabled={!reason.trim() || !!busy}
+  <Modal preventCloseOnClickOutside={false} open size="sm" modalHeading="Report this template" primaryButtonText="Send report" secondaryButtonText="Cancel" primaryButtonDisabled={!reason.trim() || !!busy}
     on:submit={report} on:click:button--secondary={() => (reporting = undefined)} on:close={() => (reporting = undefined)}>
     <p class="intro">“{reporting.name}”. What is wrong with it?</p>
     <TextArea labelText="Reason" placeholder="Spam, offensive, not what it says…" rows={4} maxlength={500} bind:value={reason} />
@@ -174,7 +174,7 @@
 {/if}
 
 {#if deleting}
-  <Modal open danger size="xs" modalHeading={`Delete “${deleting.name}”?`} primaryButtonText="Delete" secondaryButtonText="Cancel" primaryButtonDisabled={!!busy}
+  <Modal preventCloseOnClickOutside={false} open danger size="xs" modalHeading={`Delete “${deleting.name}”?`} primaryButtonText="Delete" secondaryButtonText="Cancel" primaryButtonDisabled={!!busy}
     selectorPrimaryFocus=".bx--btn--secondary" on:submit={remove} on:click:button--secondary={() => (deleting = undefined)} on:close={() => (deleting = undefined)}>
     <p>The link stops working and it leaves the library. Projects already made from it are kept, and so is your own project.</p>
   </Modal>

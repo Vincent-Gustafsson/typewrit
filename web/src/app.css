@@ -97,3 +97,10 @@ body { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; }
 
 /* A browser with an account skips the prerendered landing page until the home page is ready */
 :root.member .landing-wrap { display: none; }
+
+/* Carbon styles :focus, so a clicked button keeps its ring until the next click; keep it for the keyboard only */
+.bx--btn:focus:not(:focus-visible),
+.bx--header__action:focus:not(:focus-visible),
+.bx--overflow-menu:focus:not(:focus-visible),
+.bx--btn--ghost:focus:not(:focus-visible) { box-shadow: none; outline: none; }
+.bx--header__action:focus:not(:focus-visible) { border-color: transparent; }

@@ -405,7 +405,7 @@
 {/if}
 
 {#if deleting}
-  <Modal
+  <Modal preventCloseOnClickOutside={false}
     open
     size="xs"
     danger
