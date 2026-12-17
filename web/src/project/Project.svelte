@@ -6,7 +6,6 @@
   import Share from 'carbon-icons-svelte/lib/Share.svelte';
   import Loading from './Loading.svelte';
   import { opening } from '../lib/session';
-  import { pageOnePng } from '../lib/thumbnail';
   import { isExternal, resolvePath } from '../lib/markdown';
   import DocumentDownload from 'carbon-icons-svelte/lib/DocumentDownload.svelte';
   import ShareDialog from './ShareDialog.svelte';
@@ -27,7 +26,6 @@
   import FitToWidth from 'carbon-icons-svelte/lib/FitToWidth.svelte';
   import Contrast from 'carbon-icons-svelte/lib/Contrast.svelte';
   import PdfView from './PdfView.svelte';
-  import TypstView from './TypstView.svelte';
   import MarkdownView from './MarkdownView.svelte';
   import { Typst, formatDiagnostic, type TypstFiles } from '../lib/typst';
   import { parseLog, type LatexError } from '../lib/latex-log';
@@ -297,7 +295,6 @@
 
   // Typst compiles in a Web Worker, debounced
   let engine: Typst | undefined;
-  let svg: string | undefined;
   let typstBusy = false;
   let typstAgain = false;
   let typstTimer: ReturnType<typeof setTimeout> | undefined;
@@ -335,9 +332,9 @@
     } else {
       errors = r.diagnostics.filter((d) => d.error).map((d) => ({ msg: d.msg, file: d.file ?? d.where, line: d.line, col: d.col, endLine: d.endLine, endCol: d.endCol }));
       log = r.diagnostics.map(formatDiagnostic).join('\n');
-      if (r.svg) {
-        svg = r.svg;
-        queueThumbnail(r.svg);
+      if (r.pdf) {
+        showPdf(r.pdf);
+        queueThumbnail(r.pdf);
       }
     }
     if (typstAgain) {
@@ -346,10 +343,10 @@
     }
   }
   // The project's thumbnail (shared by everyone): sent after the first render if there is none yet, then a while after edits stop
-  let thumbSource: string | undefined;
+  let thumbSource: Uint8Array | undefined;
   let thumbTimer: ReturnType<typeof setTimeout> | undefined;
   let renders = 0;
-  function queueThumbnail(source: string) {
+  function queueThumbnail(source: Uint8Array) {
     if (viewOnly || !project || guest) return;
     const first = ++renders === 1;
     if (first && project.thumbAt) return;
@@ -363,7 +360,7 @@
     thumbSource = undefined;
     if (!source) return;
     try {
-      const png = await pageOnePng(source);
+      const png = await (await import('../lib/thumbnail')).pageOnePng(source);
       if (png) await api(`/projects/${id}/thumbnail`, { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: png });
     } catch { /* the card keeps its last thumbnail */ }
   }
@@ -401,21 +398,6 @@
     });
   }
   onDestroy(() => void sendExcerpt());
-
-  // Download and Print make the PDF only when asked
-  let exporting = false;
-  async function typstPdf(then: 'download' | 'print') {
-    if (!engine || !files || !project || exporting) return;
-    exporting = true;
-    const r = await engine.compile(typstFiles(), true).finally(() => (exporting = false));
-    if (!r.pdf) return;
-    showPdf(r.pdf);
-    if (then === 'print') return printPdf();
-    const a = document.createElement('a');
-    a.href = pdfUrl;
-    a.download = pdfName(project);
-    a.click();
-  }
 
   // Markdown preview: the open .md file, else the last one shown, else the first
   let edits = 0; // bumped on every change inside the files, for the preview
@@ -609,8 +591,7 @@
     }
     if (k === 'p' && (latex || typst)) {
       e.preventDefault();
-      if (latex) printPdf();
-      else typstPdf('print');
+      printPdf();
     }
   }
   // Full-screen loading screen: always at least a moment (the same for every type), Typst until its first preview
@@ -620,7 +601,7 @@
   let slowTypst = false;
   const timers = [setTimeout(() => (minShown = true), 800), setTimeout(() => (gaveUp = true), 45_000), setTimeout(() => (slowTypst = true), 2500)];
   onDestroy(() => timers.forEach(clearTimeout));
-  $: ready = !!files && (project?.type !== 'typst' || !!svg || errors.length > 0);
+  $: ready = !!files && (project?.type !== 'typst' || !!pdfData || errors.length > 0);
   $: loadingScreen = !notFound && !(minShown && (ready || gaveUp));
   $: loadingText = typst && files ? 'Starting the Typst compiler…' : 'Loading project…';
   $: loadingNote = typst && files && slowTypst ? 'The first time it downloads the compiler. After that it\'s cached.' : '';
@@ -628,7 +609,7 @@
   $: latex = project?.type === 'latex';
   $: typst = project?.type === 'typst';
   $: markdown = project?.type === 'markdown';
-  $: hasPages = latex ? !!pdfData : !!svg;
+  $: hasPages = !!pdfData;
 
 </script>
 
@@ -737,21 +718,16 @@
             <span class="sep"></span>
           {/if}
           <Button kind="ghost" size="field" iconOnly icon={Download} iconDescription="Download PDF" tooltipPosition="bottom"
-            href={latex ? pdfUrl || undefined : undefined} download={project ? pdfName(project) : 'report.pdf'}
-            disabled={latex ? !pdfUrl : !svg || exporting} on:click={() => typst && typstPdf('download')} />
+            href={pdfUrl || undefined} download={project ? pdfName(project) : 'report.pdf'} disabled={!pdfUrl} />
           <Button kind="ghost" size="field" iconOnly icon={Printer} iconDescription="Print PDF (Ctrl+P)" tooltipPosition="bottom"
-            on:click={() => (latex ? printPdf() : typstPdf('print'))} disabled={latex ? !pdfUrl : !svg || exporting} />
+            on:click={printPdf} disabled={!pdfUrl} />
         </div>
         <Button class="btn-main recompile {compiling ? 'busy' : ''}" icon={Renew} on:click={() => (latex ? recompile() : typstCompile())} disabled={!files || compiling}>
           {compiling ? 'Compiling…' : 'Recompile'}
         </Button>
       </div>
       <div class="body" class:inverted>
-        {#if latex}
-          <PdfView bind:this={viewer} data={pdfData} bind:zoom bind:fit bind:pages />
-        {:else}
-          <TypstView bind:this={viewer} {svg} bind:zoom bind:fit bind:pages />
-        {/if}
+        <PdfView bind:this={viewer} data={pdfData} bind:zoom bind:fit bind:pages />
         <div class="status">
           {#if errors.length && !errorClosed}
             {#key shown}
