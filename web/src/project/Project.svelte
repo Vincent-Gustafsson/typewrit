@@ -43,6 +43,11 @@
   import Tips, { type Tip } from './Tips.svelte';
   import { kits, languageOf } from '../lib/kits';
   import Outline from './Outline.svelte';
+  import CommentMargin from './CommentMargin.svelte';
+  import ResolvedComments from './ResolvedComments.svelte';
+  import CheckmarkOutline from 'carbon-icons-svelte/lib/CheckmarkOutline.svelte';
+  import AddComment from 'carbon-icons-svelte/lib/AddComment.svelte';
+  import { readComments, addComment, addReply, setResolved, deleteComment, moveComment, pin, placeOf, DRAFT, type CommentItem } from '../lib/comments';
   import { editorSettings, fontSizes } from '../lib/editor-settings';
   import { api, apiBytes, json, type Project, type ProjectType } from '../lib/api';
   import { demoMain, demoProject, demoText, demoTypes } from '../lib/demo';
@@ -147,6 +152,86 @@
     } as unknown as HocuspocusProvider;
   }
   onDestroy(() => provider.destroy());
+
+  // Comments: their own Yjs document, so viewers can write to it (no comments in the demo: it has no server)
+  const commentsProvider = guest ? undefined : new HocuspocusProvider({ url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/collab`, name: `${id}:comments` });
+  onDestroy(() => commentsProvider?.destroy());
+  let commentList: CommentItem[] = [];
+  if (commentsProvider) {
+    const readAll = () => (commentList = readComments(commentsProvider.document));
+    commentsProvider.document.getMap('comments').observeDeep(readAll);
+    readAll();
+  }
+  let draft: CommentItem | undefined;
+  let marks: Record<string, number> = {};
+  let selectedComment: string | undefined;
+  $: allComments = draft ? [...commentList, draft] : commentList;
+  $: shownComments = $editorSettings.comments ? allComments.filter((c) => !c.resolved) : [];
+  $: resolvedList = commentList.filter((c) => c.resolved);
+  let resolvedOpen = false;
+  let menuOpen = false;
+  let commentButton: HTMLButtonElement | HTMLAnchorElement | null = null;
+  let menuX = 0;
+  let menuY = 0;
+  function openCommentMenu() {
+    resolvedOpen = false;
+    const r = commentButton!.getBoundingClientRect();
+    menuX = r.right - 208;
+    menuY = r.bottom;
+    menuOpen = true;
+    // the menu grows with its labels: line its right edge up with the button's
+    tick().then(() => {
+      const w = Array.from(document.querySelectorAll<HTMLElement>('.bx--menu--open')).pop()?.offsetWidth;
+      if (w) menuX = r.right - w;
+    });
+  }
+  let lostComments: string[] = []; // comments whose text has been deleted
+  $: if (!resolvedList.length) resolvedOpen = false;
+  $: marginItems = shownComments.filter((c) => c.file === current);
+  $: current, (draft = undefined);
+  function startComment() {
+    const sel = editor?.selection();
+    if (!sel || !text || !commentsProvider) return;
+    $editorSettings.comments = true;
+    draft = { id: DRAFT, file: current, ...pin(text, sel.from, sel.to), quote: sel.quote, authorId: user.id, authorName: user.name, at: Date.now(), text: '', resolved: false, replies: [] };
+    selectedComment = DRAFT;
+  }
+  function submitComment(t: string) {
+    if (!draft || !commentsProvider) return;
+    const { file, from, to, quote } = draft;
+    selectedComment = addComment(commentsProvider.document, { file, from, to, quote, authorId: user.id, authorName: user.name, text: t });
+    draft = undefined;
+  }
+  function replyTo(id: string, t: string) {
+    if (commentsProvider) addReply(commentsProvider.document, id, { authorId: user.id, authorName: user.name, text: t });
+  }
+  function resolveComment(id: string, resolved: boolean) {
+    if (!commentsProvider) return;
+    setResolved(commentsProvider.document, id, resolved);
+    if (resolved) selectedComment = undefined;
+  }
+  function removeComment(id: string) {
+    if (commentsProvider) deleteComment(commentsProvider.document, id);
+    selectedComment = undefined;
+  }
+  // Bringing a thread back: its card returns to the margin, in its file, selected
+  async function reopenComment(id: string) {
+    const c = commentList.find((x) => x.id === id);
+    if (!c || !commentsProvider) return;
+    $editorSettings.comments = true;
+    setResolved(commentsProvider.document, id, false);
+    resolvedOpen = false;
+    if (c.file !== current) openFile(c.file);
+    selectedComment = id;
+    await tick();
+    setTimeout(() => editor?.revealComment(id), 150);
+  }
+  let rowWidth = 0;
+  $: narrow = rowWidth > 0 && rowWidth < 600; // no room for a column beside the text: the selected card floats instead
+  function selectComment(id: string) {
+    selectedComment = id;
+    editor?.revealComment(id);
+  }
   // Who's here (Hocuspocus awareness): name, colour and open file
   provider.setAwarenessField('user', { id: user.id, name: user.name, color: hexOf(user.id) });
   $: provider.setAwarenessField('file', current);
@@ -515,7 +600,22 @@
     current = path;
     localStorage.setItem(`typewrit-open:${id}`, path);
   }
+  // Comments follow their text when a file is renamed or moved, and go when it is deleted
+  let movingComments = new Map<string, [number, number]>();
+  function movingFiles(moves: string[][]) {
+    movingComments = new Map();
+    for (const [a] of moves) {
+      const t = files?.get(a);
+      if (t instanceof Y.Text) for (const c of commentList) if (c.file === a) { const at = placeOf(c, t); if (at) movingComments.set(c.id, at); }
+    }
+  }
+  function filesDeleted(paths: string[]) {
+    if (commentsProvider) for (const c of commentList) if (paths.includes(c.file)) deleteComment(commentsProvider.document, c.id);
+  }
   function renamed(from: string, to: string) {
+    const t = files?.get(to);
+    if (commentsProvider && t instanceof Y.Text)
+      for (const c of commentList) if (c.file === from) { const at = movingComments.get(c.id); moveComment(commentsProvider.document, c.id, to, at && pin(t, at[0], at[1])); }
     if (current === from) openFile(to);
     if (project?.mainFile === from) setMain(to);
   }
@@ -717,6 +817,15 @@
         <span class="fill"></span>
       {/if}
       {#if status !== WebSocketStatus.Connected && files}<span class="label offline">Reconnecting…</span>{/if}
+      {#if commentsProvider && text && files}
+        <Button kind="ghost" size="field" iconOnly icon={AddComment} class="cbar-toggle" tooltipPosition="bottom"
+          iconDescription="Comments" bind:ref={commentButton} on:click={openCommentMenu} />
+        <ContextMenu target={commentButton} bind:open={menuOpen} bind:x={menuX} bind:y={menuY}>
+          <ContextMenuOption labelText="Add comment" icon={AddComment} on:click={startComment} />
+          <ContextMenuOption labelText="Resolved comments ({resolvedList.length})" icon={CheckmarkOutline} disabled={!resolvedList.length}
+            on:click={() => (resolvedOpen = true)} />
+        </ContextMenu>
+      {/if}
       <Button kind="ghost" size="field" iconOnly icon={ArrowsHorizontal} tooltipPosition="bottom"
         iconDescription={swapped ? 'Editor on the left' : 'Editor on the right'} on:click={swap} />
       <Button kind="ghost" size="field" iconOnly icon={Settings} tooltipPosition="bottom" tooltipAlignment="end"
@@ -724,6 +833,9 @@
       <ContextMenu target={gear} bind:open={settingsOpen} bind:x={settingsX} bind:y={settingsY}>
         <ContextMenuOption labelText="Minimap" selectable bind:selected={$editorSettings.minimap} />
         <ContextMenuOption labelText="Word wrap" selectable bind:selected={$editorSettings.wordWrap} />
+        {#if commentsProvider}
+          <ContextMenuOption labelText="Show comments" selectable bind:selected={$editorSettings.comments} />
+        {/if}
         <ContextMenuDivider />
         <ContextMenuRadioGroup labelText="Font size" selectedId={String($editorSettings.fontSize)}>
           {#each fontSizes as f}
@@ -733,10 +845,25 @@
         </ContextMenuRadioGroup>
       </ContextMenu>
     </div>
+    {#if resolvedOpen && resolvedList.length}
+      <ResolvedComments items={resolvedList} dark={theme === 'g100'} me={user.id} isOwner={project?.role === 'owner'} {current}
+        onreopen={reopenComment} ondelete={removeComment} onclose={() => (resolvedOpen = false)} />
+    {/if}
     <div class="body">
       {#if text && files}
-        <Editor bind:this={editor} {files} {text} path={current} mainFile={project?.mainFile ?? ''} awareness={provider.awareness ?? undefined} {theme} errors={fileErrors}
-          readOnly={viewOnly} onscroll={(l) => (editorTop = l)} oncursor={(l) => (cursorLine = l)} />
+        <div class="edrow" bind:clientWidth={rowWidth}>
+          <div class="edcol">
+            <Editor bind:this={editor} {files} {text} path={current} mainFile={project?.mainFile ?? ''} awareness={provider.awareness ?? undefined} {theme} errors={fileErrors}
+              readOnly={viewOnly} onscroll={(l) => (editorTop = l)} oncursor={(l) => (cursorLine = l)}
+              comments={shownComments} activeComment={selectedComment} onmarks={(m, lost) => { marks = m; if (lost.join() !== lostComments.join()) lostComments = lost; }} onpick={(id) => (selectedComment = id)}
+              oncomment={startComment} />
+          </div>
+          {#if marginItems.length}
+            <CommentMargin items={marginItems} {marks} selected={selectedComment} dark={theme === 'g100'} me={user.id} isOwner={project?.role === 'owner'} {narrow} lost={lostComments}
+              onselect={selectComment} onsubmit={submitComment} oncancel={() => (draft = undefined)}
+              onreply={replyTo} onresolve={resolveComment} ondelete={removeComment} />
+          {/if}
+        </div>
       {:else if upload}
         <FilePreview projectId={id} path={current} blob={upload.blob} size={upload.size} />
       {:else}
@@ -855,7 +982,7 @@
     {#if files && project}
       <FileTree projectId={id} {files} {current} mainFile={project.mainFile} type={project.type} collapsed={treeCollapsed}
           {present} readonly={viewOnly} guest={!!guest}
-        onopen={openFile} onmain={setMain} onrenamed={renamed}
+        onopen={openFile} onmain={setMain} onrenamed={renamed} onmoving={movingFiles} ondeleted={filesDeleted}
         oncollapse={() => (treeCollapsed = true)} onexpand={() => (treeCollapsed = false)}
         onoutline={['latex', 'typst', 'markdown'].includes(languageOf(current)) ? () => { localStorage.setItem('typewrit-outline', '1'); treeCollapsed = false; } : undefined} />
       {#if !treeCollapsed}<Outline {text} language={languageOf(current)} line={cursorLine} onjump={(l) => editor?.jump(l)} />{/if}
@@ -910,6 +1037,9 @@
   .files > :global(.pane) { flex: 1 1 0; min-height: 0; height: auto; }
   .split { height: 100%; }
   .pane { height: 100%; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+  .editor-pane { position: relative; }
+  .edrow { position: absolute; inset: 0; display: flex; }
+  .edcol { flex: 1; min-width: 0; position: relative; }
   .editor-pane, .preview-pane { background: var(--cds-layer-01); }
   .file { flex: 0 1 auto; max-width: 40%; min-width: 32px; }
   .fill { flex: 1; }

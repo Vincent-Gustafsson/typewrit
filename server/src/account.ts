@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { Hono } from "hono";
 import { sql } from "./db/index.ts";
 import { endUserSessions, type User } from "./auth.ts";
-import { closeConnections } from "./collab.ts";
+import { closeConnections, commentsBy, removeCommentsBy } from "./collab.ts";
 import { projectDir, templateDir } from "./files.ts";
 import { deleteKeycloakUser, keycloakAdmin, providerUsers } from "./keycloak.ts";
 import { projectEntries } from "./sharing.ts";
@@ -20,6 +20,8 @@ export async function deleteAccount(id: string) {
   if (!row) return null;
   await endUserSessions(id);
   closeConnections((projectId, userId) => userId === id || owned.includes(projectId));
+  // The comments they wrote in other people's projects (their own projects' comments went with the rows)
+  await removeCommentsBy(id, owned).catch((e) => log.error("account: comments not removed", errorFields(e)));
   for (const p of owned) {
     await rm(projectDir(p), { recursive: true, force: true });
     await rm(templateDir(p), { recursive: true, force: true });
@@ -63,6 +65,8 @@ meApi.get("/export", async (c) => {
     select p.name as project, k.reason, k.engine, k.started_at, k.duration_ms, k.ok, k.pages from compiles k
     left join projects p on p.id = k.project_id where k.user_id = ${id} order by k.started_at`;
   const events = await sql`select name, props, at from events where user_id = ${id} order by at`;
+  const names = new Map(projects.map((p) => [p.id as string, p.name as string]));
+  const comments = (await commentsBy(id)).map(({ projectId, ...c }) => ({ project: names.get(projectId) ?? null, ...c }));
 
   const entries: [string, Uint8Array][] = [
     ["README.txt", Buffer.from(
@@ -72,12 +76,14 @@ meApi.get("/export", async (c) => {
       "projects/      their files\n" +
       "sessions.json  when you had a project open (kept 24 months)\n" +
       "compiles.json  the LaTeX compiles you started (kept 24 months)\n" +
-      "events.json    which features you used (kept 24 months)\n", "utf8")],
+      "events.json    which features you used (kept 24 months)\n" +
+      "comments.json  the comments and replies you wrote\n", "utf8")],
     ["account.json", json(account)],
     ["projects.json", json(projects)],
     ["sessions.json", json(sessions)],
     ["compiles.json", json(compiles)],
     ["events.json", json(events)],
+    ["comments.json", json(comments)],
   ];
   const used = new Set<string>();
   for (const p of projects) {
