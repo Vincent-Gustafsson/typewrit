@@ -7,9 +7,10 @@ import { eq, isNull, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { findUser, identityFromHeaders, type User } from "./auth.ts";
 import { db } from "./db/index.ts";
-import { documents, presence, projects, type ProjectType } from "./db/schema.ts";
+import { commentDocs, documents, presence, projects, type ProjectType } from "./db/schema.ts";
 import { roleIn } from "./projects.ts";
 import { touch } from "./metrics.ts";
+import { log } from "./telemetry.ts";
 import { blobPath } from "./files.ts";
 import { compileNow, isCompiling, lastBuild, scheduleCompile, type CompileMessage } from "./compile.ts";
 
@@ -140,7 +141,62 @@ export async function storeSample(projectId: string, type: ProjectType) {
 }
 
 type Context = { user: User; presenceId?: number };
+// A project has two documents: its files (named by the project id) and its comments ("<id>:comments")
+const COMMENTS = ":comments";
+const isComments = (name: string) => name.endsWith(COMMENTS);
+const projectOf = (name: string) => (isComments(name) ? name.slice(0, -COMMENTS.length) : name);
 const latexDocs = new Set<string>(); // open LaTeX documents
+
+// The comments document is written by every member, viewers too, so the server checks what a browser did after the fact:
+// authorship is stamped (a comment or reply always carries the real author), a comment is deleted only by its author or the
+// owner, and a comment's text and author can't be rewritten. A change that breaks a rule is put back.
+type Known = { authorId: string; json: Record<string, unknown>; replies: Map<string, Record<string, unknown>> };
+const known = new Map<string, Map<string, Known>>();
+const queue = new Map<string, Promise<unknown>>();
+const commentMap = (doc: Y.Doc) => doc.getMap<Y.Map<unknown>>("comments");
+const repliesOf = (m: Y.Map<unknown>) => ((m.get("replies") as Y.Array<Record<string, unknown>> | undefined)?.toArray() ?? []);
+
+function snapshotComments(doc: Y.Doc) {
+  const out = new Map<string, Known>();
+  for (const [id, m] of commentMap(doc)) {
+    const json: Record<string, unknown> = {};
+    for (const [k, v] of m) if (k !== "replies") json[k] = v;
+    out.set(id, { authorId: String(m.get("authorId")), json, replies: new Map(repliesOf(m).map((r) => [String(r.id), r])) });
+  }
+  return out;
+}
+
+async function checkComments(doc: Y.Doc, name: string, user: User) {
+  const before = known.get(name) ?? new Map<string, Known>();
+  const owner = (await roleIn(projectOf(name), user.id)) === "owner";
+  const map = commentMap(doc);
+  doc.transact(() => {
+    for (const [id, p] of before) {
+      if (map.has(id) || owner || p.authorId === user.id) continue;
+      const m = new Y.Map<unknown>();
+      map.set(id, m);
+      for (const [k, v] of Object.entries(p.json)) m.set(k, v);
+      m.set("replies", Y.Array.from([...p.replies.values()]));
+    }
+    for (const [id, m] of map) {
+      const p = before.get(id);
+      if (!p) {
+        if (m.get("authorId") !== user.id) m.set("authorId", user.id);
+        if (m.get("authorName") !== user.name) m.set("authorName", user.name);
+      } else {
+        for (const k of ["authorId", "authorName", "text", "at", "quote"]) if (m.get(k) !== p.json[k]) m.set(k, p.json[k]);
+      }
+      const now = repliesOf(m);
+      const want = [...(p?.replies.values() ?? []), ...now.filter((r) => !p?.replies.has(String(r.id))).map((r) => ({ ...r, authorId: user.id, authorName: user.name }))];
+      if (JSON.stringify(want) !== JSON.stringify(now)) {
+        const list = (m.get("replies") as Y.Array<Record<string, unknown>> | undefined) ?? (() => { const a = new Y.Array<Record<string, unknown>>(); m.set("replies", a); return a; })();
+        list.delete(0, list.length);
+        list.push(want);
+      }
+    }
+  });
+  known.set(name, snapshotComments(doc));
+}
 
 export const collab = new Server<Context>({
   port: 3001,
@@ -150,19 +206,30 @@ export const collab = new Server<Context>({
   async onAuthenticate({ requestHeaders, documentName, connectionConfig }) {
     const identity = await identityFromHeaders(requestHeaders);
     const user = identity && (await findUser(identity.sub));
-    const role = user && (await roleIn(documentName, user.id));
+    const role = user && (await roleIn(projectOf(documentName), user.id));
     if (!role || user.blockedAt) throw new Error("not a member of this project");
-    connectionConfig.readOnly = role === "viewer";
+    connectionConfig.readOnly = role === "viewer" && !isComments(documentName); // viewers can comment
     return { user };
   },
 
   extensions: [
     new Database({
       async fetch({ documentName }) {
+        if (isComments(documentName)) {
+          const [c] = await db.select({ state: commentDocs.state }).from(commentDocs).where(eq(commentDocs.projectId, projectOf(documentName)));
+          return c?.state ?? null;
+        }
         const [row] = await db.select({ state: documents.state }).from(documents).where(eq(documents.projectId, documentName));
         return row?.state ?? null;
       },
       async store({ documentName, state }) {
+        if (isComments(documentName)) {
+          await db
+            .insert(commentDocs)
+            .values({ projectId: projectOf(documentName), state })
+            .onConflictDoUpdate({ target: commentDocs.projectId, set: { state, updatedAt: sql`now()` } });
+          return;
+        }
         await db
           .insert(documents)
           .values({ projectId: documentName, state })
@@ -173,6 +240,7 @@ export const collab = new Server<Context>({
   ],
 
   async afterLoadDocument({ document, documentName }) {
+    if (isComments(documentName)) return void known.set(documentName, snapshotComments(document));
     const files = document.getMap<Y.Text>("files");
     const [p] = await db.select().from(projects).where(eq(projects.id, documentName));
     if (!p) return;
@@ -184,9 +252,12 @@ export const collab = new Server<Context>({
 
   async afterUnloadDocument({ documentName }) {
     latexDocs.delete(documentName);
+    known.delete(documentName);
+    queue.delete(documentName);
   },
 
   async connected({ context, documentName, connection }) {
+    if (isComments(documentName)) return touch(context.user.id);
     const [row] = await db.insert(presence).values({ userId: context.user.id, projectId: documentName }).returning({ id: presence.id });
     context.presenceId = row.id;
     touch(context.user.id);
@@ -198,6 +269,11 @@ export const collab = new Server<Context>({
 
   async onChange({ document, documentName, context }) {
     if ((context as Context | undefined)?.user) touch((context as Context).user.id);
+    if (isComments(documentName)) {
+      const user = (context as Context | undefined)?.user;
+      if (user) queue.set(documentName, (queue.get(documentName) ?? Promise.resolve()).then(() => checkComments(document, documentName, user)).catch((e) => log.error("comments check failed", { error: String(e) })));
+      return;
+    }
     if (latexDocs.has(documentName)) scheduleCompile(documentName, document, notifyAll(document), (context as Context | undefined)?.user?.id);
   },
 
@@ -235,26 +311,75 @@ export async function projectFiles(projectId: string) {
 
 /** Applies a role change to open connections, or closes them if the member was removed */
 export function memberChanged(projectId: string, userId: string, role: string | null) {
-  for (const connection of collab.hocuspocus.documents.get(projectId)?.getConnections() ?? []) {
-    if ((connection.context as Context).user.id !== userId) continue;
-    if (role) {
-      connection.readOnly = role === "viewer";
-      connection.sendStateless(JSON.stringify({ type: "project" }));
-    } else {
-      connection.sendStateless(JSON.stringify({ type: "removed" }));
-      connection.close();
+  for (const name of [projectId, projectId + COMMENTS]) {
+    for (const connection of collab.hocuspocus.documents.get(name)?.getConnections() ?? []) {
+      if ((connection.context as Context).user.id !== userId) continue;
+      if (role) {
+        if (isComments(name)) continue; // everyone in the project can comment
+        connection.readOnly = role === "viewer";
+        connection.sendStateless(JSON.stringify({ type: "project" }));
+      } else {
+        connection.sendStateless(JSON.stringify({ type: "removed" }));
+        connection.close();
+      }
     }
   }
 }
 
 /** Closes the matching editor connections, telling the browser it was removed */
 export function closeConnections(match: (projectId: string, userId: string) => boolean) {
-  for (const [projectId, doc] of collab.hocuspocus.documents) {
+  for (const [name, doc] of collab.hocuspocus.documents) {
     for (const connection of doc.getConnections()) {
-      if (!match(projectId, (connection.context as Context).user.id)) continue;
+      if (!match(projectOf(name), (connection.context as Context).user.id)) continue;
       connection.sendStateless(JSON.stringify({ type: "removed" }));
       connection.close();
     }
+  }
+}
+
+/** Runs `fn` on a project's comments document (live, so open editors see the change) */
+async function withComments<T>(projectId: string, fn: (comments: Y.Map<Y.Map<unknown>>) => T): Promise<T> {
+  const connection = await collab.hocuspocus.openDirectConnection(projectId + COMMENTS, {} as Context);
+  try {
+    let out!: T;
+    await connection.transact((doc) => void (out = fn(doc.getMap<Y.Map<unknown>>("comments"))));
+    return out;
+  } finally {
+    await connection.disconnect();
+  }
+}
+
+/** Every comment and reply a person wrote, in any project (for Download my data) */
+export async function commentsBy(userId: string) {
+  const out: { projectId: string; file: unknown; quote: unknown; text: unknown; at: unknown; resolved: boolean; replyTo?: unknown }[] = [];
+  for (const { projectId } of await db.select({ projectId: commentDocs.projectId }).from(commentDocs)) {
+    await withComments(projectId, (comments) => {
+      for (const m of comments.values()) {
+        const mine = m.get("authorId") === userId;
+        if (mine) out.push({ projectId, file: m.get("file"), quote: m.get("quote"), text: m.get("text"), at: m.get("at"), resolved: !!m.get("resolved") });
+        for (const r of repliesOf(m)) {
+          if (r.authorId === userId) out.push({ projectId, file: m.get("file"), quote: m.get("quote"), text: r.text, at: r.at, resolved: !!m.get("resolved"), replyTo: m.get("text") });
+        }
+      }
+    });
+  }
+  return out;
+}
+
+/** Removes the comments a person started (with their threads) and their replies, in every project */
+export async function removeCommentsBy(userId: string, except: string[] = []) {
+  for (const { projectId } of await db.select({ projectId: commentDocs.projectId }).from(commentDocs)) {
+    if (except.includes(projectId)) continue;
+    await withComments(projectId, (comments) => {
+      for (const [id, m] of [...comments.entries()]) {
+        if (m.get("authorId") === userId) {
+          comments.delete(id);
+          continue;
+        }
+        const replies = m.get("replies") as Y.Array<Record<string, unknown>> | undefined;
+        for (let i = (replies?.length ?? 0) - 1; i >= 0; i--) if (replies!.get(i).authorId === userId) replies!.delete(i, 1);
+      }
+    });
   }
 }
 
@@ -270,7 +395,8 @@ export function onlineNow() {
   const people = new Set<string>();
   let connections = 0;
   let projects = 0;
-  for (const doc of collab.hocuspocus.documents.values()) {
+  for (const [name, doc] of collab.hocuspocus.documents) {
+    if (isComments(name)) continue; // the same people, already counted with the files
     const list = doc.getConnections();
     if (list.length) projects++;
     connections += list.length;

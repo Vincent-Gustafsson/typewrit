@@ -24,6 +24,8 @@
   export let onopen: (path: string) => void;
   export let onmain: (path: string) => void;
   export let onrenamed: (from: string, to: string) => void;
+  export let onmoving: ((moves: string[][]) => void) | undefined = undefined; // just before files are renamed or moved (comments note where their text is)
+  export let ondeleted: ((paths: string[]) => void) | undefined = undefined;
   export let oncollapse: () => void;
   export let onexpand: () => void;
   export let onoutline: (() => void) | undefined = undefined; // the rail's Outline button (only for files that have an outline)
@@ -144,6 +146,7 @@
     const moves = node.folder
       ? paths.filter((p) => p.startsWith(`${node.path}/`)).map((p) => [p, to + p.slice(node.path.length)])
       : [[node.path, to]];
+    onmoving?.(moves);
     files.doc!.transact(() => {
       for (const [a, b] of moves) {
         const v = files.get(a);
@@ -177,6 +180,7 @@
     const node = deleting!;
     const gone = node.folder ? paths.filter((p) => p.startsWith(`${node.path}/`)) : [node.path];
     files.doc!.transact(() => gone.forEach((p) => files.delete(p)));
+    ondeleted?.(gone);
     if (node.folder) drafts = drafts.filter((d) => !under(node.path, d));
     deleting = undefined;
   }

@@ -124,6 +124,14 @@ export const documents = pgTable("documents", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// A project's comments: a second Yjs document (documentName "<project id>:comments"), so viewers can write
+// to it while the project's text stays read-only for them
+export const commentDocs = pgTable("comment_docs", {
+  projectId: uuid("project_id").primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+  state: bytea("state").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // Metrics: one row per editor connection
 export const presence = pgTable(
   "presence",

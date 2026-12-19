@@ -27,7 +27,7 @@
         <td>Until you delete your account.</td>
       </tr>
       <tr>
-        <td><strong>Your projects.</strong> Names, files and uploads, and who has access with which role. Also a small picture of the first page of each project, and for Markdown projects the first lines of the text, shown on your project list. If you make a template link for a project, a copy of its files as they were then is kept until you turn the link off, and anyone with the link can read it. If you also list the template in the library, every logged-in person can find, read and copy it, with your name next to it if you chose that. Turn the listing or the link off and it leaves the library; copies people already made are theirs and stay.</td>
+        <td><strong>Your projects.</strong> Names, files and uploads, and who has access with which role. Also a small picture of the first page of each project, and for Markdown projects the first lines of the text, shown on your project list. Comments on a project's text (and the replies) are stored with the project with the writer's name and the time, and everyone in the project can read them, viewers included. If you make a template link for a project, a copy of its files as they were then is kept until you turn the link off, and anyone with the link can read it. If you also list the template in the library, every logged-in person can find, read and copy it, with your name next to it if you chose that. Turn the listing or the link off and it leaves the library; copies people already made are theirs and stay.</td>
         <td>That is the service: storing, compiling and showing your work, and sharing it.</td>
         <td>Until you delete the project or your account.</td>
       </tr>
@@ -81,7 +81,7 @@
 
   <h2>4. Who sees your data</h2>
   <ul>
-    <li><strong>People you share with</strong> see your name, your cursor and which file you have open while you work together, and the projects you share with them.</li>
+    <li><strong>People you share with</strong> see your name, your cursor and which file you have open while you work together, the projects you share with them and the comments you write there.</li>
     <li><strong>Google and GitHub</strong> handle your login. They learn that you use typewrit when you log in.</li>
     <li><strong>Cloudflare</strong> delivers typewrit to your browser (traffic and encryption). It sees the requests, including your IP address, as any network provider does.</li>
     <li><strong>Our hosting.</strong> typewrit runs on servers operated by a third party who helps us host it. They can technically reach the servers but only handle the data on our behalf.</li>
@@ -96,8 +96,8 @@
   <h2>6. Your rights</h2>
   <p>You decide over your data. Most of this you can do yourself:</p>
   <ul>
-    <li><strong>See and take your data:</strong> account menu, "Download my data" (a zip with your account, activity and every project).</li>
-    <li><strong>Delete everything:</strong> account menu, "Delete my account". It removes your account, your login at our login service and the projects you own.</li>
+    <li><strong>See and take your data:</strong> account menu, "Download my data" (a zip with your account, activity, the comments you wrote and every project).</li>
+    <li><strong>Delete everything:</strong> account menu, "Delete my account". It removes your account, your login at our login service, the projects you own and the comments you wrote in other people's projects.</li>
     <li><strong>Correct:</strong> your name can't be changed in the app yet; write to us and we'll change it. Your email comes from Google or GitHub.</li>
     <li><strong>Object or restrict</strong> how we use your data, or ask us anything: <a href="mailto:{legal.contactEmail}">{legal.contactEmail}</a>.</li>
   </ul>

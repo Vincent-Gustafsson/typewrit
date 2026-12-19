@@ -16,10 +16,15 @@
   import { registerLatexCompletion, setCompletionFiles } from '../lib/latex-completion';
   import { registerPathCompletion } from '../lib/typst-completion';
   import type { LatexError } from '../lib/latex-log';
+  import { placeOf, DRAFT, type CommentItem } from '../lib/comments';
 
-  let { files, text, path, mainFile, awareness, theme, errors = [], readOnly = false, onscroll, oncursor }: {
+  let { files, text, path, mainFile, awareness, theme, errors = [], readOnly = false, onscroll, oncursor, comments = [], activeComment, onmarks, onpick, oncomment }: {
     files: Y.Map<unknown>; text: Y.Text; path: string; mainFile: string; awareness?: Awareness; theme: string; errors?: LatexError[];
     readOnly?: boolean;
+    comments?: CommentItem[]; activeComment?: string; // the comments of every file (and the draft); this shows the ones in the open file
+    onmarks?: (tops: Record<string, number>, lost: string[]) => void; // where each one's text is on screen (px from the top of the editor)
+    onpick?: (id: string | undefined) => void; // a click on commented text (undefined: a click elsewhere)
+    oncomment?: () => void; // Ctrl+Alt+M or "Comment" in the right-click menu
     oncursor?: (line: number) => void; // the cursor's line (the outline marks its section)
     onscroll?: (line: number) => void; // the line at the top, with a fraction (Markdown's preview follows it)
   } = $props();
@@ -66,6 +71,71 @@
     if (!at) return false;
     editor!.revealPositionInCenter(at);
     return true;
+  }
+
+  /** The text to comment on: the selection, or without one the line the cursor is on (the nearest line with text if it is blank) */
+  export function selection() {
+    const sel = editor?.getSelection();
+    const model = editor?.getModel();
+    if (!editor || !model || !sel) return;
+    let range: monaco.Range | undefined = sel.isEmpty() ? undefined : sel;
+    if (!range) {
+      const n = model.getLineCount();
+      for (let d = 0; d < n && !range; d++) {
+        for (const line of d ? [sel.startLineNumber + d, sel.startLineNumber - d] : [sel.startLineNumber]) {
+          if (line < 1 || line > n || !model.getLineContent(line).trim()) continue;
+          range = new monaco.Range(line, model.getLineFirstNonWhitespaceColumn(line), line, model.getLineLastNonWhitespaceColumn(line));
+          break;
+        }
+      }
+    }
+    if (!range) return;
+    return { from: model.getOffsetAt(range.getStartPosition()), to: model.getOffsetAt(range.getEndPosition()), quote: model.getValueInRange(range).slice(0, 200) };
+  }
+
+  // The commented text, marked in the editor, and where each mark is on screen for the cards beside it
+  let commentMarks: monaco.editor.IEditorDecorationsCollection | undefined;
+  let commentIds: string[] = [];
+  let marksFrame = 0;
+  function reportMarks() {
+    cancelAnimationFrame(marksFrame);
+    marksFrame = requestAnimationFrame(() => {
+      if (!editor || !commentMarks) return;
+      const tops: Record<string, number> = {};
+      const lost: string[] = [];
+      commentIds.forEach((id, i) => {
+        const r = commentMarks!.getRange(i);
+        if (!r) return;
+        tops[id] = editor!.getTopForLineNumber(r.startLineNumber) - editor!.getScrollTop();
+        if (r.isEmpty() && id !== DRAFT) lost.push(id); // its text has been deleted
+      });
+      onmarks?.(tops, lost);
+    });
+  }
+  function showComments() {
+    const model = editor?.getModel();
+    if (!editor || !model) return;
+    const here = comments.filter((c) => c.file === path);
+    const found = here.flatMap((c) => {
+      const at = placeOf(c, text);
+      return at ? [{ id: c.id, at }] : [];
+    });
+    commentIds = found.map((f) => f.id);
+    (commentMarks ??= editor.createDecorationsCollection()).set(found.map(({ id, at: [from, to] }) => ({
+      range: monaco.Range.fromPositions(model.getPositionAt(from), model.getPositionAt(to)),
+      options: {
+        inlineClassName: id === DRAFT ? 'comment-hl comment-hl-draft' : id === activeComment ? 'comment-hl comment-hl-active' : 'comment-hl',
+        stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+      },
+    })));
+    reportMarks();
+  }
+
+  /** Scrolls to a comment's text */
+  export function revealComment(id: string) {
+    const i = commentIds.indexOf(id);
+    const r = i >= 0 ? commentMarks?.getRange(i) : undefined;
+    if (r) editor!.revealLineInCenterIfOutsideViewport(r.startLineNumber);
   }
 
   export function focus() {
@@ -247,6 +317,20 @@
         run: () => { const k = kitOf(path); if (k) wrap(...k[id]); },
       });
     ed.onDidChangeCursorPosition((e) => oncursor?.(e.position.lineNumber));
+    ed.onDidScrollChange(reportMarks);
+    ed.onDidContentSizeChange(reportMarks);
+    ed.onDidChangeModelContent(reportMarks);
+    ed.onDidChangeModel(() => showComments());
+    ed.onMouseDown((e) => {
+      const at = e.target.type === monaco.editor.MouseTargetType.CONTENT_TEXT ? e.target.position : null;
+      const i = at ? commentIds.findIndex((id, k) => id !== DRAFT && commentMarks?.getRange(k)?.containsPosition(at)) : -1;
+      onpick?.(i >= 0 ? commentIds[i] : undefined);
+    });
+    ed.addAction({
+      id: 'typewrit.comment', label: 'Comment', keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.KeyM],
+      contextMenuGroupId: '9_cutcopypaste', contextMenuOrder: 5,
+      run: () => oncomment?.(),
+    });
     ed.onDidScrollChange(() => {
       const first = ed.getVisibleRanges()[0];
       if (!first || !onscroll) return;
@@ -287,6 +371,10 @@
   });
 
   $effect(() => { editor?.updateOptions(settingsOptions($editorSettings)); });
+  $effect(() => {
+    void [editor, text, path, comments, activeComment];
+    showComments();
+  });
 
   // Their lines follow them as they move or as anyone types, and go when they switch file or leave
   $effect(() => {
@@ -310,4 +398,11 @@
 
 <style>
   .monaco { position: absolute; inset: 0; }
+  /* A real text underline runs on unbroken across the syntax colours (a border breaks at every token) */
+  :global(.comment-hl) {
+    background: color-mix(in srgb, #4589ff 18%, transparent); cursor: pointer;
+    text-decoration: underline solid color-mix(in srgb, #4589ff 70%, transparent) 2px; text-underline-offset: 3px; text-decoration-skip-ink: none;
+  }
+  :global(.comment-hl-active) { background: color-mix(in srgb, #4589ff 34%, transparent); text-decoration-color: #4589ff; }
+  :global(.comment-hl-draft) { background: color-mix(in srgb, #4589ff 28%, transparent); text-decoration-style: dashed; cursor: text; }
 </style>
