@@ -5,12 +5,13 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Identity, User } from "./auth.ts";
-import { FIRST_FILE, storeFiles, storeSample, tellProject } from "./collab.ts";
+import { addFiles, FIRST_FILE, storeFiles, storeImported, storeSample, tellProject } from "./collab.ts";
 import { db } from "./db/index.ts";
 import { PROJECT_TYPES, projectMembers, projects, type ProjectType } from "./db/schema.ts";
 import { blobPath, pdfPath, projectDir, safePath, templateDir, thumbPath } from "./files.ts";
 import { diskLow, fullMessage, MAX_PROJECTS, ownerOf, projectsMessage, QUOTA, quotaMessage, storageUsed } from "./storage.ts";
 import { storeThumbnail } from "./thumbs.ts";
+import { classify, MAX_ZIP, unzip, ZipError } from "./unzip.ts";
 
 export const projectsApi = new Hono<{ Variables: { identity: Identity; user: User } }>();
 
@@ -97,6 +98,90 @@ projectsApi.post("/", async (c) => {
   const { id, engine, mainFile, updatedAt } = p;
   return c.json({ id, name, type, engine, mainFile, thumbAt: null, excerpt: null, updatedAt, role: "owner", owner: user.name, members: 1 }, 201);
 });
+
+// New project from a zip (a Overleaf export, a folder someone zipped): the body is the zip itself
+let importing = 0;
+projectsApi.post(
+  "/import",
+  bodyLimit({ maxSize: MAX_ZIP, onError: (c) => c.json({ error: "the zip can be at most 50 MB" }, 413) }),
+  async (c) => {
+    const user = c.get("user");
+    if (await diskLow()) return c.json({ error: fullMessage }, 507);
+    if (importing >= 2) return c.json({ error: "Busy importing other projects, try again in a moment." }, 503);
+    importing++;
+    try {
+      const [{ owned }] = await db.select({ owned: sql<number>`count(*)::int` }).from(projectMembers)
+        .where(and(eq(projectMembers.userId, user.id), eq(projectMembers.role, "owner")));
+      if (owned >= MAX_PROJECTS) return c.json({ error: projectsMessage }, 403);
+      let unpacked;
+      try {
+        unpacked = await unzip(Buffer.from(await c.req.arrayBuffer()));
+      } catch (e) {
+        if (e instanceof ZipError) return c.json({ error: e.message }, e.status);
+        throw e;
+      }
+      const { files, skipped } = unpacked;
+      const kind = classify(files);
+      if (!kind) {
+        const why = skipped.slice(0, 3).map((s) => `${s.path} (${s.reason})`).join(", ");
+        return c.json({ error: `No .tex, .typ or .md file found in the zip.${why ? ` Skipped: ${why}.` : ""}` }, 400);
+      }
+      if ((await storageUsed(user.id)) + files.reduce((n, f) => n + f.data.length, 0) > QUOTA) return c.json({ error: quotaMessage }, 403);
+      const name = nameOf(c.req.query("name")) ?? "Imported project";
+      const p = await db.transaction(async (tx) => {
+        const [p] = await tx.insert(projects).values({ name, type: kind.type, engine: kind.engine, mainFile: kind.mainFile }).returning();
+        await tx.insert(projectMembers).values({ projectId: p.id, userId: user.id, role: "owner" });
+        return p;
+      });
+      await storeImported(p.id, files);
+      return c.json({
+        id: p.id, name, type: p.type, engine: p.engine, mainFile: p.mainFile, thumbAt: null, excerpt: null, updatedAt: p.updatedAt,
+        role: "owner", owner: user.name, members: 1, files: files.length, skipped,
+      }, 201);
+    } finally {
+      importing--;
+    }
+  },
+);
+
+// A zip unpacked into an existing project, under ?folder= (a name clash answers 409 with the list until ?onExisting=skip|replace)
+projectsApi.post(
+  "/:id/import",
+  bodyLimit({ maxSize: MAX_ZIP, onError: (c) => c.json({ error: "the zip can be at most 50 MB" }, 413) }),
+  async (c) => {
+    const id = c.req.param("id");
+    const user = c.get("user");
+    const role = await roleIn(id, user.id);
+    if (!role) return c.json({ error: "not found" }, 404);
+    if (role === "viewer") return c.json({ error: "you can only view this project" }, 403);
+    const folderParam = c.req.query("folder") ?? "";
+    const folder = folderParam ? safePath(folderParam.replace(/\/+$/, "")) : "";
+    if (folder === null || folder.length > 150) return c.json({ error: "not a valid folder" }, 400);
+    const onExisting = c.req.query("onExisting");
+    if (onExisting !== undefined && onExisting !== "skip" && onExisting !== "replace") return c.json({ error: "onExisting must be skip or replace" }, 400);
+    if (await diskLow()) return c.json({ error: fullMessage }, 507);
+    if (importing >= 2) return c.json({ error: "Busy importing other projects, try again in a moment." }, 503);
+    importing++;
+    try {
+      let unpacked;
+      try {
+        unpacked = await unzip(Buffer.from(await c.req.arrayBuffer()), false); // into a project the zip's folders stay as they are
+      } catch (e) {
+        if (e instanceof ZipError) return c.json({ error: e.message }, e.status);
+        throw e;
+      }
+      const { files, skipped } = unpacked;
+      if (!files.length) return c.json({ error: "There are no files to add in this zip." }, 400);
+      const owner = await ownerOf(id);
+      if (owner && (await storageUsed(owner)) + files.reduce((n, f) => n + f.data.length, 0) > QUOTA) return c.json({ error: quotaMessage }, 403);
+      const result = await addFiles(id, user, files, folder, onExisting);
+      if ("conflicts" in result) return c.json({ error: `${result.conflicts.length} file${result.conflicts.length === 1 ? " already exists" : "s already exist"}`, conflicts: result.conflicts }, 409);
+      return c.json({ ...result, skipped }, 200);
+    } finally {
+      importing--;
+    }
+  },
+);
 
 // { name } and/or { mainFile }
 projectsApi.patch("/:id", async (c) => {

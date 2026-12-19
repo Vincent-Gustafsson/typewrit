@@ -287,12 +287,13 @@
   // Their lines follow them as they move or as anyone types, and go when they switch file or leave
   $effect(() => {
     void [editor, text, path, theme];
+    const doc = text?.doc; // the file can be gone by the time this cleans up (deleted while open)
     showMarks();
     awareness?.on('change', showMarks);
-    text.doc?.on('update', showMarks);
+    doc?.on('update', showMarks);
     return () => {
       awareness?.off('change', showMarks);
-      text.doc?.off('update', showMarks);
+      doc?.off('update', showMarks);
     };
   });
   $effect(() => { editor?.updateOptions({ readOnly, readOnlyMessage: { value: 'You can view this project, not edit it.' } }); });

@@ -55,6 +55,8 @@ async function makeThumbnail(id: string) {
     await rename(tmp, thumbPath(id));
     await db.update(projects).set({ thumbAt: new Date() }).where(eq(projects.id, id));
   } catch (e) {
+    // The project was deleted while its thumbnail was being made: nothing to report
+    if ((e as { code?: string }).code === "ENOENT") return;
     log.error("thumbnail failed", errorFields(e));
   }
 }

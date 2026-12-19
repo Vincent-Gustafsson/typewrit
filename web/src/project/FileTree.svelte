@@ -13,6 +13,7 @@
   import OverflowMenuVertical from 'carbon-icons-svelte/lib/OverflowMenuVertical.svelte';
   import * as Y from 'yjs';
   import { api, type ProjectType } from '../lib/api';
+  import { dropEntries, walk, picked, pack, type Dropped } from '../lib/folder';
 
   export let projectId: string;
   export let files: Y.Map<unknown>;
@@ -226,17 +227,69 @@
   function dropFiles(e: DragEvent) {
     const folder = folderOf(nodeAt(e.target));
     dropTo = undefined;
+    const entries = dropEntries(e.dataTransfer); // before any await: the browser empties the drop afterwards
+    if (entries.some((en) => en.isDirectory)) return void dropTree(walk(entries), folder);
     upload(e.dataTransfer?.files ?? null, folder);
+  }
+  // Folders go to the server as one zip, so they get the same limits and the same question about clashes
+  async function dropTree(found: Promise<Dropped[]> | Dropped[], folder: string) {
+    error = '';
+    note = 'Reading the folder…';
+    try {
+      const items = await found;
+      const loose = items.filter((i) => !i.path.includes('/'));
+      const nested = items.filter((i) => i.path.includes('/'));
+      if (!items.length) { note = ''; return void (error = 'That folder has no files to add'); }
+      if (loose.length) await upload(loose.map((i) => i.file), folder);
+      if (nested.length) {
+        if (guest) { note = ''; return void (error = "Folders can't be added in the demo: log in to import them"); }
+        await importZip(new File([await pack(nested)], nested[0].path.split('/')[0]), folder);
+      } else note = '';
+    } catch (e) {
+      note = '';
+      error = (e as Error).message;
+    }
   }
 
   let picker: HTMLInputElement;
+  let folderPicker: HTMLInputElement;
   let uploadFolder = '';
   let error = '';
   const textual = /\.(tex|bib|sty|cls|bst|ltx|dtx|typ|txt|md|markdown|csv|dat|tsv|json|ya?ml|tikz|pgf|toml|xml)$/i;
 
-  async function upload(list: FileList | null, folder: string) {
+  // A .zip is unpacked into the folder (a clash asks first), everything else is added as a file
+  let note = '';
+  let conflict: { file: File; folder: string; names: string[] } | undefined;
+  async function importZip(file: File, folder: string, onExisting?: 'skip' | 'replace') {
+    if (guest) return void (error = `${file.name} can't be unpacked in the demo: log in to import zips`);
+    note = `Unpacking ${file.name}…`;
+    const q = new URLSearchParams();
+    if (folder) q.set('folder', folder);
+    if (onExisting) q.set('onExisting', onExisting);
+    try {
+      const r = await api<{ added: number; replaced: number; left: string[]; skipped: { path: string; reason: string }[] }>(
+        `/projects/${projectId}/import${q.size ? `?${q}` : ''}`, { method: 'POST', body: file });
+      const out = [...r.left.map((p) => `${p} (clashes with a file)`), ...r.skipped.map((s) => `${s.path} (${s.reason})`)];
+      note = `${file.name}: ${r.added} added${r.replaced ? `, ${r.replaced} replaced` : ''}${out.length ? `. Left out: ${out.slice(0, 3).join(', ')}${out.length > 3 ? ', …' : ''}` : ''}`;
+    } catch (e) {
+      note = '';
+      const err = e as Error & { status?: number; body?: { conflicts?: string[] } };
+      if (err.status === 409 && err.body?.conflicts) conflict = { file, folder, names: err.body.conflicts };
+      else error = err.message;
+    }
+  }
+  function resolveConflict(mode?: 'skip' | 'replace') {
+    const c = conflict;
+    conflict = undefined;
+    if (c && mode) importZip(c.file, c.folder, mode);
+  }
+
+  async function upload(list: Iterable<File> | null, folder: string) {
     error = '';
-    for (const file of list ?? []) {
+    note = '';
+    const all = [...(list ?? [])];
+    const zips = all.filter((f) => /\.zip$/i.test(f.name));
+    for (const file of all.filter((f) => !zips.includes(f))) {
       const path = join(folder, file.name);
       if (isFolder(path)) { error = `There's already a folder called ${path}`; continue; }
       try {
@@ -255,10 +308,15 @@
         if (status === 403 || status === 507) break;
       }
     }
+    for (const z of zips) await importZip(z, folder);
   }
   function pickFiles(folder: string) {
     uploadFolder = folder;
     picker.click();
+  }
+  function pickFolder(folder: string) {
+    uploadFolder = folder;
+    folderPicker.click();
   }
 
   let treeEl: HTMLElement;
@@ -329,6 +387,9 @@
     {#if error}
       <InlineNotification kind="error" lowContrast title="" subtitle={error} on:close={() => (error = '')} />
     {/if}
+    {#if note}
+      <InlineNotification kind="info" lowContrast title="" subtitle={note} on:close={() => (note = '')} />
+    {/if}
 
     {#if editing?.kind === 'new' || editing?.kind === 'folder'}
       {@const folder = editing.kind === 'folder'}
@@ -370,7 +431,7 @@
     {#if editing?.kind === 'rename' && problem}<p class="problem">{problem}</p>{/if}
 
     {#if !paths.length && !editing}
-      <p class="empty">{readonly ? 'No files yet.' : 'No files yet. Start one, or drop files here.'}</p>
+      <p class="empty">{readonly ? 'No files yet.' : 'No files yet. Start one, or drop files or a .zip here.'}</p>
     {/if}
   </div>
 </section>
@@ -386,6 +447,7 @@
 {/if}
 
 <input type="file" multiple hidden bind:this={picker} on:change={() => { upload(picker.files, uploadFolder); picker.value = ''; }} />
+<input type="file" hidden webkitdirectory bind:this={folderPicker} on:change={() => { dropTree(picked(folderPicker.files), uploadFolder); folderPicker.value = ''; }} />
 
 <!-- Only with a target: without one, Carbon's ContextMenu takes over right-click on the whole page -->
 {#if treeEl && !collapsed && !readonly}
@@ -401,7 +463,24 @@
   <ContextMenuOption labelText="New file" on:click={() => startNew(folderOf(menuNode))} />
   <ContextMenuOption labelText="New folder" on:click={() => startFolder(folderOf(menuNode))} />
   <ContextMenuOption labelText="Upload files" on:click={() => pickFiles(folderOf(menuNode))} />
+  <ContextMenuOption labelText="Upload folder" on:click={() => pickFolder(folderOf(menuNode))} />
 </ContextMenu>
+{/if}
+
+{#if conflict}
+  <Modal preventCloseOnClickOutside={false}
+    open
+    size="sm"
+    modalHeading="{conflict.names.length} file{conflict.names.length === 1 ? ' already exists' : 's already exist'}"
+    primaryButtonText="Replace"
+    secondaryButtons={[{ text: 'Skip existing' }, { text: 'Cancel' }]}
+    on:submit={() => resolveConflict('replace')}
+    on:click:button--secondary={(e) => resolveConflict(e.detail.text === 'Skip existing' ? 'skip' : undefined)}
+    on:close={() => resolveConflict()}
+  >
+    <p>{conflict.names.slice(0, 5).join(', ')}{conflict.names.length > 5 ? `, and ${conflict.names.length - 5} more` : ''}</p>
+    <p class="clash-hint">Replacing changes them for everyone who has them open.</p>
+  </Modal>
 {/if}
 
 {#if deleting}
@@ -442,6 +521,7 @@
   .body :global(.bx--tree-node--active > .bx--tree-node__label::before) { display: none; }
   .body { flex: 1; min-height: 0; overflow: auto; padding: 8px 0; }
   /* Where a drop would land: the folder's row, or the whole pane for the top level */
+  .clash-hint { margin-top: 12px; color: var(--cds-text-secondary); font-size: 14px; }
   .body.drop-top { outline: 2px dashed var(--cds-focus); outline-offset: -4px; }
   .body :global(.bx--tree-node__label:has(.node.drop)) { outline: 2px dashed var(--cds-focus); outline-offset: -2px; }
   .node.moving { opacity: .4; }

@@ -62,6 +62,70 @@ export async function storeFiles(projectId: string, texts: Record<string, string
   await db.insert(documents).values({ projectId, state: Y.encodeStateAsUpdate(doc) });
 }
 
+/** Stores an imported zip's files as a new project's document: text as Yjs text, the rest as uploads */
+export async function storeImported(projectId: string, files: { path: string; data: Buffer; text?: string }[]) {
+  const doc = new Y.Doc();
+  const map = doc.getMap<Y.Text | { blob: string; size: number }>("files");
+  for (const f of files) {
+    if (f.text !== undefined) {
+      map.set(f.path, new Y.Text(f.text));
+      continue;
+    }
+    const blob = createHash("sha256").update(f.data).digest("hex");
+    await mkdir(dirname(blobPath(projectId, blob)), { recursive: true });
+    await writeFile(blobPath(projectId, blob), f.data);
+    map.set(f.path, { blob, size: f.data.length });
+  }
+  await db.insert(documents).values({ projectId, state: Y.encodeStateAsUpdate(doc) });
+}
+
+/** Adds an imported zip's files to an open or closed project, under `folder`; live editors see them appear */
+export async function addFiles(
+  projectId: string,
+  user: User,
+  files: { path: string; data: Buffer; text?: string }[],
+  folder: string,
+  onExisting?: "skip" | "replace",
+): Promise<{ conflicts: string[] } | { added: number; replaced: number; left: string[] }> {
+  const named = files.map((f) => ({ ...f, path: folder ? `${folder}/${f.path}` : f.path }));
+  const existing = new Set((await projectFiles(projectId)).map(([k]) => k));
+  // A name that is a file here but a folder there (or the other way round) can never be added
+  const blocked = (p: string) => [...existing].some((e) => p.startsWith(`${e}/`) || e.startsWith(`${p}/`));
+  const left = named.filter((f) => blocked(f.path)).map((f) => f.path);
+  const todo = named.filter((f) => !blocked(f.path));
+  const conflicts = todo.filter((f) => existing.has(f.path)).map((f) => f.path);
+  if (conflicts.length && !onExisting) return { conflicts };
+  const blobs = new Map<string, { blob: string; size: number }>();
+  for (const f of todo) {
+    if (f.text !== undefined || (existing.has(f.path) && onExisting === "skip")) continue;
+    const blob = createHash("sha256").update(f.data).digest("hex");
+    await mkdir(dirname(blobPath(projectId, blob)), { recursive: true });
+    await writeFile(blobPath(projectId, blob), f.data);
+    blobs.set(f.path, { blob, size: f.data.length });
+  }
+  let added = 0;
+  let replaced = 0;
+  const connection = await collab.hocuspocus.openDirectConnection(projectId, { user });
+  try {
+    await connection.transact((doc) => {
+      const map = doc.getMap<Y.Text | { blob: string; size: number }>("files");
+      for (const f of todo) {
+        const cur = map.get(f.path);
+        if (cur && onExisting === "skip") continue;
+        if (cur instanceof Y.Text && f.text !== undefined) {
+          cur.delete(0, cur.length); // in place, so open cursors survive
+          cur.insert(0, f.text);
+        } else map.set(f.path, f.text !== undefined ? new Y.Text(f.text) : blobs.get(f.path)!);
+        if (cur) replaced++;
+        else added++;
+      }
+    });
+  } finally {
+    await connection.disconnect();
+  }
+  return { added, replaced, left };
+}
+
 /** Stores the sample report as a new project's document */
 export async function storeSample(projectId: string, type: ProjectType) {
   const doc = new Y.Doc();

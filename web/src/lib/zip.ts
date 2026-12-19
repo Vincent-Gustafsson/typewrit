@@ -10,15 +10,18 @@ function crc32(bytes: Uint8Array) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-export function zipTexts(files: Record<string, string>): Blob {
+export const zipTexts = (files: Record<string, string>) => zipBytes(Object.entries(files).map(([path, text]) => [path, new TextEncoder().encode(text)]));
+
+export function zipBytes(entries: [string, Uint8Array][]): Blob {
   const enc = new TextEncoder();
+  const files = Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1)));
   const parts: BlobPart[] = [];
   const central: BlobPart[] = [];
   let offset = 0;
   let size = 0;
-  for (const path of Object.keys(files).sort()) {
+  for (const path of Object.keys(files)) {
     const name = enc.encode(path);
-    const data = enc.encode(files[path]);
+    const data = files[path];
     const crc = crc32(data);
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
@@ -29,7 +32,7 @@ export function zipTexts(files: Record<string, string>): Blob {
     local.setUint32(18, data.length, true);
     local.setUint32(22, data.length, true);
     local.setUint16(26, name.length, true);
-    parts.push(local.buffer as ArrayBuffer, name, data);
+    parts.push(local.buffer as ArrayBuffer, name, data as BlobPart);
     const entry = new DataView(new ArrayBuffer(46));
     entry.setUint32(0, 0x02014b50, true);
     entry.setUint16(4, 20, true);

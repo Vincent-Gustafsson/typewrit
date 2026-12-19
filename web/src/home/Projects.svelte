@@ -4,6 +4,7 @@
     Dropdown,
   } from 'carbon-components-svelte';
   import Add from 'carbon-icons-svelte/lib/Add.svelte';
+  import Upload from 'carbon-icons-svelte/lib/Upload.svelte';
   import Grid from 'carbon-icons-svelte/lib/Grid.svelte';
   import List from 'carbon-icons-svelte/lib/List.svelte';
   import ArrowUp from 'carbon-icons-svelte/lib/ArrowUp.svelte';
@@ -18,6 +19,7 @@
   import ShareDialog from '../project/ShareDialog.svelte';
   import { api, json, type Project, type ProjectType } from '../lib/api';
   import { downloadZip } from '../lib/download';
+  import { dropEntries, walk, pack } from '../lib/folder';
   import Footer from '../Footer.svelte';
 
   export let user: { id: string; name: string };
@@ -108,6 +110,74 @@
     if (action.kind === 'rename') submit();
   }
 
+  // New project from a zip (an Overleaf export, a zipped folder): the server unpacks it
+  type Imported = Project & { files: number; skipped: { path: string; reason: string }[] };
+  let zipPicker: HTMLInputElement;
+  let note = '';
+  async function importZip(file: File, name = '') {
+    if (busy) return;
+    if (!/\.zip$/i.test(file.name)) return void (error = 'Only .zip files can be imported.');
+    busy = true;
+    error = '';
+    note = '';
+    try {
+      const title = (name.trim() || file.name.replace(/\.zip$/i, '')).slice(0, 100);
+      const p = await api<Imported>(`/projects/import?name=${encodeURIComponent(title)}`, { method: 'POST', body: file });
+      api('/events', json('POST', { events: [{ name: 'project.imported', props: { type: p.type } }] })).catch(() => {});
+      action = undefined;
+      if (p.skipped.length) {
+        // Stay here, so the person reads what was left out; the project is in the list
+        projects = [p, ...(projects ?? [])];
+        note = `Imported "${p.name}", but ${p.skipped.length} file${p.skipped.length === 1 ? ' was' : 's were'} left out: ${p.skipped.slice(0, 3).map((s) => `${s.path} (${s.reason})`).join(', ')}${p.skipped.length > 3 ? ', …' : ''}.`;
+      } else openProject(p.id, p.name);
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = false;
+    }
+  }
+  function pickedZip() {
+    const file = zipPicker.files?.[0];
+    zipPicker.value = '';
+    if (file) importZip(file, draft);
+  }
+  // Drop a zip anywhere on the page
+  let dragging = false;
+  const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+  const idle = () => !action && !libraryOpen && !sharing && !busy;
+  function onDragOver(e: DragEvent) {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); // otherwise the browser opens the file
+    dragging = idle();
+  }
+  function onDrop(e: DragEvent) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragging = false;
+    if (!idle()) return;
+    const entries = dropEntries(e.dataTransfer); // before any await: the browser empties the drop afterwards
+    const dir = entries.find((en) => en.isDirectory);
+    if (dir) return void importFolder(entries, dir.name);
+    const file = e.dataTransfer?.files[0];
+    if (file) importZip(file);
+  }
+  // A folder is packed into a zip here and sent like any other zip
+  async function importFolder(entries: FileSystemEntry[], name: string) {
+    error = '';
+    note = '';
+    busy = true;
+    try {
+      const items = await walk(entries);
+      if (!items.length) throw new Error('That folder has no files to import.');
+      busy = false;
+      await importZip(new File([await pack(items)], `${name}.zip`));
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+
   async function submit() {
     if (!action || busy || (action.kind !== 'delete' && action.kind !== 'leave' && !valid)) return;
     if (action.kind === 'rename' && draft.trim() === action.project!.name) return void (action = undefined);
@@ -149,6 +219,13 @@
   </OverflowMenu>
 {/snippet}
 
+<svelte:window on:dragover={onDragOver} on:dragleave={(e) => !e.relatedTarget && (dragging = false)} on:drop={onDrop} />
+<input bind:this={zipPicker} type="file" accept=".zip,application/zip" hidden on:change={pickedZip} />
+
+{#if dragging}
+  <div class="dropzone" aria-hidden="true"><p>Drop a .zip or a folder to import it as a new project</p></div>
+{/if}
+
 <main class="home">
   <div class="greeting" class:drop={!welcome}>
     <Welcome {name} animate={welcome} ondone={() => (introDone = true)} />
@@ -157,6 +234,10 @@
   <section class="follow" class:waiting={!introDone} class:enter={welcome}>
     {#if error && action?.kind !== 'create' && action?.kind !== 'delete' && action?.kind !== 'leave'}
       <div class="notice"><InlineNotification kind="error" lowContrast title="Something went wrong" subtitle={error} on:close={() => (error = '')} /></div>
+    {/if}
+
+    {#if note}
+      <div class="notice"><InlineNotification kind="warning" lowContrast title="Imported" subtitle={note} on:close={() => (note = '')} /></div>
     {/if}
 
     {#if !projects && !error}<div class="reserve"></div>{/if}
@@ -307,6 +388,10 @@
       </div>
       <p class="hint">{types.find((t) => t.type === typeId)?.hint}</p>
     </div>
+    <div class="zip">
+      <Button kind="ghost" size="small" icon={Upload} disabled={busy} on:click={() => zipPicker.click()}>Import a .zip instead</Button>
+      <span class="hint">An Overleaf export, or any zipped project.</span>
+    </div>
     {#if error}<InlineNotification kind="error" lowContrast hideCloseButton title="Didn't work" subtitle={error} />{/if}
   </Modal>
 {/if}
@@ -332,6 +417,14 @@
 {/if}
 
 <style>
+  .zip { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .zip .hint { font-size: 14px; color: var(--cds-text-secondary); }
+  .dropzone {
+    position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; pointer-events: none;
+    background: color-mix(in srgb, var(--cds-background) 88%, transparent);
+    border: 3px dashed var(--cds-focus); outline-offset: -12px;
+  }
+  .dropzone p { font-size: 20px; font-weight: 600; color: var(--cds-text-primary); }
   .home { min-height: calc(100vh - 48px); max-width: 1056px; margin: 0 auto; padding: 32px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
 
   .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
