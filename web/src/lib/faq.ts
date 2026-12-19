@@ -33,6 +33,10 @@ export const faq: { q: string; a: string }[] = [
     a: 'If you know Overleaf, typewrit will feel familiar: source on the left, the document on the right, and sharing with co-authors. It also supports Typst and Markdown. It is a smaller and newer project, so it does not do everything Overleaf does yet.'
   },
   {
+    q: 'Can I move my Overleaf project to typewrit?',
+    a: 'Yes. In Overleaf choose Menu, then Download, then Source, to get a .zip. In typewrit choose New project, then Import a .zip instead, or just drop the .zip on the home page. Your files come across and typewrit picks the main file for you. You can also drop a .zip or a whole folder onto the file tree of an open project to add it there.'
+  },
+  {
     q: 'Can I download my work?',
     a: 'Yes. You can download the PDF of a LaTeX or Typst project, the whole project as a .zip (sources and uploaded images), and all of your data at any time from the account menu.'
   },

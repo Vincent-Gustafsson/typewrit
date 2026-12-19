@@ -390,7 +390,7 @@
     </div>
     <div class="zip">
       <Button kind="ghost" size="small" icon={Upload} disabled={busy} on:click={() => zipPicker.click()}>Import a .zip instead</Button>
-      <span class="hint">An Overleaf export, or any zipped project.</span>
+      <span class="hint">Coming from Overleaf? Download your project as source and drop the .zip here.</span>
     </div>
     {#if error}<InlineNotification kind="error" lowContrast hideCloseButton title="Didn't work" subtitle={error} />{/if}
   </Modal>
