@@ -16,7 +16,7 @@ const TIMEOUT = 20_000;
 const MAX_RUNNING = 2;
 const engines: Record<string, string> = { pdflatex: "-pdf", xelatex: "-pdfxe", lualatex: "-pdflua" };
 
-type Result = { ok: boolean; log: string; timedOut: boolean; pages: number | null };
+type Result = { ok: boolean; log: string; timedOut: boolean; pages: number | null; warnings?: string };
 
 // biber unpacks itself before it runs, and a compile may not run anything from its own folder: unpack it once, here
 // (compiles may only write its lock file)
@@ -55,7 +55,23 @@ export async function latexmk(dir: string, mainFile: string, engine: string, gue
     const denied = code === 0 ? "" : stderr.text.split("\n").filter((l) => /Permission denied|not allowed/.test(l)).slice(0, 3).map((l) => l.replace(dir, ".")).join("\n");
     if (denied) out += `\n! ${denied.split("\n")[0].replace(/^\S+: /, "")}\n${denied}\n`;
     const pages = out.match(/Output written on .*?\((\d+) pages?/)?.[1];
-    return { ok: code === 0, log: out, timedOut: code === null, pages: pages ? Number(pages) : null };
+    // A compile succeeded when TeX wrote a PDF without errors, whatever latexmk's exit code says: a helper tool
+    // (BibTeX with no citations yet, a missing .bib) can fail on its own, which is a warning, as in Overleaf
+    const texFailed = /^(!|\.\/.+?:\d+: )/m.test(out);
+    const ok = code === 0 || (code !== null && !!pages && !texFailed);
+    let warnings: string | undefined;
+    if (code !== 0 && code !== null) {
+      const blg = await readFile(join(dir, `${parse(mainFile).name}.blg`), "utf8").catch(() => "");
+      const msgs = blg.split("\n").filter((l) => /couldn't open|I found no|missing a field name|error message|Illegal|Sorry|ERROR - /i.test(l)).slice(0, 6);
+      const tool = msgs.length ? `Bibliography tool messages:\n${msgs.join("\n")}` : "";
+      if (ok) warnings = tool || undefined;
+      else {
+        // An error inside the generated .bbl is the bibliography's fault, not the file's: say what to do (the lines don't start like errors, so the first error stays the real one)
+        if (/^\.\/[^:\n]+\.bbl:\d+: /m.test(out)) out += "\nThe bibliography is empty or broken: cite something with \\cite{…} (or \\nocite{*}), or remove \\bibliography and \\bibliographystyle.\n";
+        if (tool) out += `\n${tool}\n`;
+      }
+    }
+    return { ok, log: out, timedOut: code === null, pages: pages ? Number(pages) : null, warnings };
   } finally {
     running--;
     waiting.shift()?.();
@@ -76,7 +92,7 @@ async function isPdf(file: string) {
 }
 
 type FileEntry = Y.Text | { blob: string; size: number };
-export type Build = { version: number; ok: boolean; log?: string };
+export type Build = { version: number; ok: boolean; log?: string; warnings?: string };
 export type CompileMessage = { type: "compiling" } | ({ type: "compiled" } & Build);
 type Notify = (msg: CompileMessage) => void;
 type Reason = "edit" | "open" | "recompile";
@@ -121,7 +137,7 @@ export async function compileNow(id: string, doc: Y.Doc, notify: Notify, reason:
       await copyFile(built, pdfPath(id));
       requestThumbnail(id);
     }
-    s.last = { version: (s.last?.version ?? 0) + 1, ok: result.ok, ...(result.ok ? {} : { log: result.log }) };
+    s.last = { version: (s.last?.version ?? 0) + 1, ok: result.ok, ...(result.ok ? (result.warnings ? { warnings: result.warnings } : {}) : { log: result.log }) };
     notify({ type: "compiled", ...s.last });
     await db.insert(compiles).values({
       projectId: id, userId: by ?? null, reason, engine: project.engine ?? "pdflatex",

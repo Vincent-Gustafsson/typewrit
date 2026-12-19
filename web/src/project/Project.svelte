@@ -22,6 +22,8 @@
   import Download from 'carbon-icons-svelte/lib/Download.svelte';
   import Printer from 'carbon-icons-svelte/lib/Printer.svelte';
   import Close from 'carbon-icons-svelte/lib/Close.svelte';
+  import Copy from 'carbon-icons-svelte/lib/Copy.svelte';
+  import Checkmark from 'carbon-icons-svelte/lib/Checkmark.svelte';
   import ZoomIn from 'carbon-icons-svelte/lib/ZoomIn.svelte';
   import ZoomOut from 'carbon-icons-svelte/lib/ZoomOut.svelte';
   import FitToWidth from 'carbon-icons-svelte/lib/FitToWidth.svelte';
@@ -217,7 +219,7 @@
   let took = 0;
   let errorClosed = false;
 
-  type Message = { type: 'project' | 'members' | 'removed' } | { type: 'compiling' } | { type: 'compiled'; version: number; ok: boolean; log?: string };
+  type Message = { type: 'project' | 'members' | 'removed' } | { type: 'compiling' } | { type: 'compiled'; version: number; ok: boolean; log?: string; warnings?: string };
   async function onMessage(msg: Message) {
     if (msg.type === 'project') return loadProject();
     if (msg.type === 'members') return void (shareOpen && share?.refresh());
@@ -237,6 +239,7 @@
       shown = msg.version;
       errorClosed = false;
       log = msg.log ?? '';
+      warned = false;
       errors = parseLog(log);
       // Just opened the project? The last good PDF is still on the server.
       if (!pdfData) showPdf(await apiBytes(`/projects/${id}/pdf`).catch(() => undefined));
@@ -247,7 +250,8 @@
     shown = msg.version;
     showPdf(bytes);
     errors = [];
-    log = '';
+    log = msg.warnings ?? '';
+    warned = !!msg.warnings;
   }
   function showPdf(bytes: Uint8Array | undefined) {
     if (!bytes) return;
@@ -316,9 +320,18 @@
   }
 
   let logOpen = false;
+  let warned = false; // compiled, but a helper tool (BibTeX…) said something: `log` holds it
   let logBox: HTMLDivElement;
-  $: if (!errors.length) logOpen = false;
+  $: if (!errors.length && !warned) logOpen = false;
   const isErrorLine = (l: string) => /^(\.\/.+?:\d+: |! )|: error: /.test(l);
+  let copied = false;
+  async function copyLog() {
+    try {
+      await navigator.clipboard.writeText(log);
+      copied = true;
+      setTimeout(() => (copied = false), 1500);
+    } catch {}
+  }
   async function toggleLog() {
     logOpen = !logOpen;
     if (!logOpen) return;
@@ -774,15 +787,24 @@
             {/key}
           {:else if latex && !errors.length && took && shown}
             {#key shown}
-              <InlineNotification kind="success" lowContrast focusOnOpen={false} timeout={4000} title="Compiled"
-                subtitle="{pages} page{pages === 1 ? '' : 's'} · {took.toFixed(1)} s" closeButtonDescription="Hide" />
+              <InlineNotification kind={warned ? 'warning' : 'success'} lowContrast focusOnOpen={false} timeout={warned ? 0 : 4000}
+                title={warned ? 'Compiled with warnings' : 'Compiled'}
+                subtitle="{pages} page{pages === 1 ? '' : 's'} · {took.toFixed(1)} s" closeButtonDescription="Hide"
+                on:close={() => (logOpen = false)}>
+                {#if warned}<button class="bx--link log-link" on:click={toggleLog} aria-expanded={logOpen}>Log</button>{/if}
+              </InlineNotification>
             {/key}
           {/if}
-          {#if errors.length && logOpen}
+          {#if (errors.length || warned) && logOpen}
             <div class="log-pop" role="dialog" aria-label="Compile log">
               <div class="log-head">
                 <span>Compile log</span>
-                <button on:click={() => (logOpen = false)} aria-label="Close log"><Close size={16} /></button>
+                <span class="log-actions">
+                  <button on:click={copyLog} aria-label="Copy log" title={copied ? 'Copied' : 'Copy log'}>
+                    {#if copied}<Checkmark size={16} />{:else}<Copy size={16} />{/if}
+                  </button>
+                  <button on:click={() => (logOpen = false)} aria-label="Close log" title="Close"><Close size={16} /></button>
+                </span>
               </div>
               <div class="log-lines" bind:this={logBox}>
                 {#each log.split('\n') as l}<div class:hit={isErrorLine(l)}>{l || ' '}</div>{/each}
@@ -933,6 +955,7 @@
     padding: 4px 4px 4px 16px; border-bottom: 1px solid var(--divider);
     font-size: 12px; color: var(--cds-text-secondary);
   }
+  .log-actions { display: flex; }
   .log-head button { all: unset; cursor: pointer; display: grid; place-items: center; width: 28px; height: 28px; color: var(--cds-text-secondary); }
   .log-head button:hover { background: var(--cds-layer-hover-01); color: var(--cds-text-primary); }
   .log-lines {
