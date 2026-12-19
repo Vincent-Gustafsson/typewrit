@@ -14,6 +14,7 @@
   import { kits, languageOf, toSnippet, usePackage, type Snippet } from '../lib/kits';
   import type { Sym } from '../lib/symbols';
   import { registerLatexCompletion, setCompletionFiles } from '../lib/latex-completion';
+  import { registerPathCompletion } from '../lib/typst-completion';
   import type { LatexError } from '../lib/latex-log';
 
   let { files, text, path, mainFile, awareness, theme, errors = [], readOnly = false, onscroll }: {
@@ -31,6 +32,7 @@
   registerLatex();
   registerTypst();
   registerLatexCompletion();
+  registerPathCompletion();
 
   let el: HTMLDivElement;
   let editor = $state.raw<monaco.editor.IStandaloneCodeEditor>();

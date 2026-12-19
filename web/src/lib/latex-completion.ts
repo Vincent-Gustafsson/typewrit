@@ -13,6 +13,7 @@ import * as Y from 'yjs';
 // The project's files, set by the open editor
 let files: Y.Map<unknown> | undefined;
 export const setCompletionFiles = (f: Y.Map<unknown> | undefined) => (files = f);
+export const completionFiles = () => [...(files?.keys() ?? [])];
 
 function texts(ext: RegExp) {
   const out: [string, string][] = [];
