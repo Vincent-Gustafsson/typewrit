@@ -7,6 +7,7 @@
   import FolderAdd from 'carbon-icons-svelte/lib/FolderAdd.svelte';
   import Upload from 'carbon-icons-svelte/lib/Upload.svelte';
   import SidePanelClose from 'carbon-icons-svelte/lib/SidePanelClose.svelte';
+  import ListBulleted from 'carbon-icons-svelte/lib/ListBulleted.svelte';
   import Document from 'carbon-icons-svelte/lib/Document.svelte';
   import ImageIcon from 'carbon-icons-svelte/lib/Image.svelte';
   import Folder from 'carbon-icons-svelte/lib/Folder.svelte';
@@ -25,6 +26,7 @@
   export let onrenamed: (from: string, to: string) => void;
   export let oncollapse: () => void;
   export let onexpand: () => void;
+  export let onoutline: (() => void) | undefined = undefined; // the rail's Outline button (only for files that have an outline)
   export let collapsed = false;
   export let present: Record<string, string[]> = {}; // path -> colours of the others who have it open
   export let guest = false; // the demo: text files only, no server to keep uploads
@@ -354,6 +356,11 @@
   <Button kind="ghost" iconOnly icon={Upload} iconDescription="Upload files" tooltipPosition="right"
     on:click={() => pickFiles(folderOf(nodeOf(current)))} />
   {/if}
+  {#if onoutline}
+  <div class="rail-bottom">
+    <Button kind="ghost" iconOnly icon={ListBulleted} iconDescription="Outline" tooltipPosition="right" on:click={onoutline} />
+  </div>
+  {/if}
 </section>
 {:else}
 <section class="pane">
@@ -505,6 +512,7 @@
   .pane { height: 100%; display: flex; flex-direction: column; background: var(--cds-background); }
   .fill { flex: 1; }
   .rail { align-items: center; overflow: hidden; }
+  .rail-bottom { margin-top: auto; border-top: 1px solid var(--divider); }
   .rail-top { flex: none; width: 100%; height: 48px; display: grid; place-items: center; border-bottom: 1px solid var(--divider); }
   .rail :global(.bx--btn--icon-only) { flex: none; width: 48px; height: 48px; min-height: 48px; padding: 0; justify-content: center; align-items: center; }
   .rail :global(.bx--btn__icon) { width: 18px; height: 18px; }

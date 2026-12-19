@@ -17,9 +17,10 @@
   import { registerPathCompletion } from '../lib/typst-completion';
   import type { LatexError } from '../lib/latex-log';
 
-  let { files, text, path, mainFile, awareness, theme, errors = [], readOnly = false, onscroll }: {
+  let { files, text, path, mainFile, awareness, theme, errors = [], readOnly = false, onscroll, oncursor }: {
     files: Y.Map<unknown>; text: Y.Text; path: string; mainFile: string; awareness?: Awareness; theme: string; errors?: LatexError[];
     readOnly?: boolean;
+    oncursor?: (line: number) => void; // the cursor's line (the outline marks its section)
     onscroll?: (line: number) => void; // the line at the top, with a fraction (Markdown's preview follows it)
   } = $props();
 
@@ -245,6 +246,7 @@
         precondition: '(editorLangId == latex || editorLangId == typst || editorLangId == markdown) && !editorReadonly',
         run: () => { const k = kitOf(path); if (k) wrap(...k[id]); },
       });
+    ed.onDidChangeCursorPosition((e) => oncursor?.(e.position.lineNumber));
     ed.onDidScrollChange(() => {
       const first = ed.getVisibleRanges()[0];
       if (!first || !onscroll) return;

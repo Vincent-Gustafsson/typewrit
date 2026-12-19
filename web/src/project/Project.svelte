@@ -42,6 +42,7 @@
   import SymbolPalette from './SymbolPalette.svelte';
   import Tips, { type Tip } from './Tips.svelte';
   import { kits, languageOf } from '../lib/kits';
+  import Outline from './Outline.svelte';
   import { editorSettings, fontSizes } from '../lib/editor-settings';
   import { api, apiBytes, json, type Project, type ProjectType } from '../lib/api';
   import { demoMain, demoProject, demoText, demoTypes } from '../lib/demo';
@@ -448,6 +449,8 @@
   // Markdown preview: the open .md file, else the last one shown, else the first
   let edits = 0; // bumped on every change inside the files, for the preview
   let editorTop = 1;
+  let cursorLine = 1;
+  $: current, (cursorLine = 1);
   let following = false;
   $: if (markdown && files && !following) {
     following = true;
@@ -733,7 +736,7 @@
     <div class="body">
       {#if text && files}
         <Editor bind:this={editor} {files} {text} path={current} mainFile={project?.mainFile ?? ''} awareness={provider.awareness ?? undefined} {theme} errors={fileErrors}
-          readOnly={viewOnly} onscroll={(l) => (editorTop = l)} />
+          readOnly={viewOnly} onscroll={(l) => (editorTop = l)} oncursor={(l) => (cursorLine = l)} />
       {:else if upload}
         <FilePreview projectId={id} path={current} blob={upload.blob} size={upload.size} />
       {:else}
@@ -853,7 +856,9 @@
       <FileTree projectId={id} {files} {current} mainFile={project.mainFile} type={project.type} collapsed={treeCollapsed}
           {present} readonly={viewOnly} guest={!!guest}
         onopen={openFile} onmain={setMain} onrenamed={renamed}
-        oncollapse={() => (treeCollapsed = true)} onexpand={() => (treeCollapsed = false)} />
+        oncollapse={() => (treeCollapsed = true)} onexpand={() => (treeCollapsed = false)}
+        onoutline={['latex', 'typst', 'markdown'].includes(languageOf(current)) ? () => { localStorage.setItem('typewrit-outline', '1'); treeCollapsed = false; } : undefined} />
+      {#if !treeCollapsed}<Outline {text} language={languageOf(current)} line={cursorLine} onjump={(l) => editor?.jump(l)} />{/if}
     {/if}
   </aside>
   <div slot="end" class="split">
@@ -901,7 +906,8 @@
     background: var(--cds-background); color: var(--cds-text-primary);
   }
   .shell :global(.bx--splitter) { height: 100%; }
-  .files { display: block; height: 100%; overflow: hidden; }
+  .files { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+  .files > :global(.pane) { flex: 1 1 0; min-height: 0; height: auto; }
   .split { height: 100%; }
   .pane { height: 100%; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
   .editor-pane, .preview-pane { background: var(--cds-layer-01); }
