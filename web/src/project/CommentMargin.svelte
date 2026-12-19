@@ -4,6 +4,7 @@
   // In a narrow editor (`narrow`) there is no column: only the selected card floats over the text.
   import { ago, DRAFT, type CommentItem } from '../lib/comments';
   import { hexOf, initialsOf } from '../lib/people';
+  import { Button } from 'carbon-components-svelte';
 
   let { items, marks, selected, dark, me, isOwner, narrow, lost, onselect, onsubmit, oncancel, onreply, onresolve, ondelete }: {
     items: CommentItem[]; marks: Record<string, number>; selected?: string; dark: boolean; me: string; isOwner: boolean; narrow: boolean; lost: string[];
@@ -75,10 +76,10 @@
         </div>
         {#if c.id === DRAFT}
           <textarea use:focusNow use:grow={draft} bind:value={draft} rows="1" placeholder="Write a comment…"
-            onkeydown={(e) => { if (e.key === 'Escape') oncancel(); else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }}></textarea>
+            onkeydown={(e) => { if (e.key === 'Escape') oncancel(); else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }}></textarea>
           <div class="acts">
-            <button class="primary" disabled={!draft.trim()} onclick={send}>Comment</button>
-            <button onclick={oncancel}>Cancel</button>
+            <Button size="small" kind="ghost" disabled={!draft.trim()} on:click={send}>Comment</Button>
+            <Button size="small" kind="ghost" on:click={oncancel}>Cancel</Button>
           </div>
         {:else}
           {#if lost.includes(c.id)}<p class="lost">The commented text was removed{c.quote ? `: “${c.quote}”` : ''}</p>{/if}
@@ -94,16 +95,16 @@
           {/each}
           {#if on}
             <textarea use:grow={reply} bind:value={reply} rows="1" placeholder="Reply…"
-              onkeydown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendReply(c.id); } }}></textarea>
+              onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendReply(c.id); } }}></textarea>
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
             <div class="acts" onclick={(e) => e.stopPropagation()}>
               {#if reply.trim()}
-                <button class="primary" onclick={() => sendReply(c.id)}>Reply</button>
+                <Button size="small" kind="ghost" on:click={() => sendReply(c.id)}>Reply</Button>
               {:else}
-                <button class="primary" onclick={() => onresolve(c.id, true)}>✓ Resolve</button>
+                <Button size="small" kind="ghost" on:click={() => onresolve(c.id, true)}>Resolve</Button>
               {/if}
               {#if c.authorId === me || isOwner}
-                <button class="danger" onclick={() => ondelete(c.id)}>Delete</button>
+                <Button size="small" kind="danger-ghost" on:click={() => ondelete(c.id)}>Delete</Button>
               {/if}
             </div>
           {/if}
@@ -136,12 +137,7 @@
   }
   textarea:focus { border-color: var(--cds-focus); }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  .acts button { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 4px; cursor: pointer; color: var(--cds-text-primary); background: none; border: 1px solid var(--divider); }
-  .acts button:hover { background: var(--cds-layer-hover-01, transparent); }
-  .acts .primary:hover { background: var(--cds-button-primary-hover, #0353e9); }
-  .acts .primary { color: #fff; background: var(--cds-button-primary, #0f62fe); border-color: transparent; }
-  .acts .primary:disabled { opacity: 0.5; cursor: default; }
-  .acts .danger { color: #fff; background: #da1e28; border-color: transparent; }
-  .acts .danger:hover { background: #ba1b23; }
+  /* Carbon's buttons keep room for an icon on the right: not needed here */
+  .acts :global(.bx--btn) { min-width: 0; max-width: none; min-height: 0; height: 24px; padding: 0 8px; font-size: 12px; }
   @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
 </style>

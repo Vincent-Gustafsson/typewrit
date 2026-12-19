@@ -2,6 +2,7 @@
   // The resolved threads of the whole project, in a small panel under the editor's top bar: read them, bring one back
   import { ago, type CommentItem } from '../lib/comments';
   import { hexOf, initialsOf } from '../lib/people';
+  import { Button } from 'carbon-components-svelte';
 
   let { items, dark, me, isOwner, current, onreopen, ondelete, onclose }: {
     items: CommentItem[]; dark: boolean; me: string; isOwner: boolean; current: string;
@@ -32,8 +33,8 @@
           </div>
         {/each}
         <div class="acts">
-          <button class="primary" onclick={() => onreopen(c.id)}>Reopen</button>
-          {#if c.authorId === me || isOwner}<button class="danger" onclick={() => ondelete(c.id)}>Delete</button>{/if}
+          <Button size="small" kind="ghost" on:click={() => onreopen(c.id)}>Reopen</Button>
+          {#if c.authorId === me || isOwner}<Button size="small" kind="danger-ghost" on:click={() => ondelete(c.id)}>Delete</Button>{/if}
         </div>
       </div>
     {/each}
@@ -58,9 +59,6 @@
   .av { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; color: #fff; }
   .text { margin: 6px 0 0; font-size: 13px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--cds-text-primary); }
   .acts { display: flex; gap: 8px; margin-top: 10px; }
-  .acts button { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 4px; cursor: pointer; color: #fff; border: 1px solid transparent; }
-  .acts .primary { background: var(--cds-button-primary, #0f62fe); }
-  .acts .primary:hover { background: var(--cds-button-primary-hover, #0353e9); }
-  .acts .danger { background: #da1e28; }
-  .acts .danger:hover { background: #ba1b23; }
+  /* Carbon's buttons keep room for an icon on the right: not needed here */
+  .acts :global(.bx--btn) { min-width: 0; max-width: none; min-height: 0; height: 24px; padding: 0 8px; font-size: 12px; }
 </style>
