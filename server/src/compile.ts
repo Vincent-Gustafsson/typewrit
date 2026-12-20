@@ -37,7 +37,7 @@ export async function latexmk(dir: string, mainFile: string, engine: string, gue
   running++;
   try {
     // -g: always run; otherwise latexmk can decide nothing changed (e.g. after a file was deleted) and repeat the old error
-    const command = ["latexmk", "-norc", engines[engine], "-g", "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", "-no-shell-escape", mainFile];
+    const command = ["latexmk", "-norc", engines[engine], "-g", "-synctex=1", "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", "-no-shell-escape", mainFile];
     const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, TEXMFVAR: join(dir, ".texmf-var"), PAR_GLOBAL_TEMP: biberDir, openin_any: "p", openout_any: "p" };
     const stderr = { text: "" };
     const code = await runSandboxed(dir, command, { timeout: guest ? 10_000 : TIMEOUT, env, readonly: [biberDir], writable: [join(biberDir, "inc.lock")], stderr });
@@ -76,6 +76,24 @@ export async function latexmk(dir: string, mainFile: string, engine: string, gue
     running--;
     waiting.shift()?.();
   }
+}
+
+/** Where in the source a click on the PDF points: the file (relative to the project) and line, from SyncTeX, run in the same sandbox as the compile */
+export async function sourceAt(id: string, page: number, x: number, y: number): Promise<{ file: string; line: number } | null> {
+  const [project] = await db.select({ mainFile: projects.mainFile, type: projects.type }).from(projects).where(eq(projects.id, id));
+  if (project?.type !== "latex" || !project.mainFile) return null;
+  const dir = projectDir(id);
+  const pdf = `${parse(project.mainFile).name}.pdf`;
+  const out = { text: "" };
+  const code = await runSandboxed(dir, ["synctex", "edit", "-o", `${page}:${x}:${y}:${pdf}`], {
+    timeout: 5000, env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir }, memory: 512 * 2 ** 20, stdout: out,
+  });
+  if (code !== 0) return null;
+  const input = out.text.match(/^Input:(.+)$/m)?.[1]?.trim();
+  const line = Number(out.text.match(/^Line:(\d+)$/m)?.[1]);
+  if (!input || !(line > 0)) return null;
+  const file = safePath((input.startsWith(dir) ? input.slice(dir.length) : input).replace(/^\/+/, "").replace(/^(\.\/)+/, ""));
+  return file ? { file, line } : null;
 }
 
 /** A compile can write anything into its output; only a real PDF goes on to the preview and the thumbnail */

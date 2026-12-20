@@ -8,7 +8,7 @@
 
   // data: bytes of the latest good PDF. The zoom controls live in the pane bar: bind zoom and
   // fit, and call zoomBy / actualSize / fitWidth.
-  let { data, zoom = $bindable(1), fit = $bindable(true), pages = $bindable(0) }: { data?: Uint8Array; zoom?: number; fit?: boolean; pages?: number } = $props();
+  let { data, zoom = $bindable(1), fit = $bindable(true), pages = $bindable(0), onsource }: { data?: Uint8Array; zoom?: number; fit?: boolean; pages?: number; onsource?: (page: number, x: number, y: number) => void } = $props();
 
   // How it avoids flicker:
   // - Zoom only changes the page boxes' CSS size, so the current bitmaps stretch instantly.
@@ -143,6 +143,16 @@
   export const actualSize = () => { fit = false; setZoom(1); };
   export const fitWidth = () => { fit = true; if (sizes.length) setZoom(fitZoom(sizes)); };
 
+  // A double click on a page: which page and where on it, in PDF points from its top left
+  function clickToSource(e: MouseEvent) {
+    const box = (e.target as Element).closest<HTMLElement>(".page");
+    if (!box || !onsource) return;
+    const i = [...scroller.querySelectorAll(".page")].indexOf(box);
+    const r = box.getBoundingClientRect();
+    if (i < 0 || !sizes[i] || !r.width) return;
+    onsource(i + 1, ((e.clientX - r.left) / r.width) * (sizes[i].w / PT), ((e.clientY - r.top) / r.height) * (sizes[i].h / PT));
+  }
+
   $effect(() => { if (data) load(data); });
 
   onMount(() => {
@@ -178,7 +188,8 @@
     <p class="failed">Couldn't show the preview in this browser. Download PDF still works, and updating your browser may fix it.</p>
   {/if}
   <div class="scroller" bind:this={scroller}>
-    <div class="pages" style="padding: {PAD}px; gap: {snap(GAP * zoom)}px">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="pages" style="padding: {PAD}px; gap: {snap(GAP * zoom)}px" ondblclick={onsource && clickToSource}>
       {#each sizes as p, i}
         <div class="page" style="width: {snap(p.w * zoom)}px; height: {snap(p.h * zoom)}px"></div>
       {/each}

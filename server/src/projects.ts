@@ -10,6 +10,7 @@ import { db } from "./db/index.ts";
 import { PROJECT_TYPES, projectMembers, projects, type ProjectType } from "./db/schema.ts";
 import { blobPath, pdfPath, projectDir, safePath, templateDir, thumbPath } from "./files.ts";
 import { diskLow, fullMessage, MAX_PROJECTS, ownerOf, projectsMessage, QUOTA, quotaMessage, storageUsed } from "./storage.ts";
+import { sourceAt } from "./compile.ts";
 import { storeThumbnail } from "./thumbs.ts";
 import { classify, MAX_ZIP, unzip, ZipError } from "./unzip.ts";
 
@@ -240,6 +241,23 @@ projectsApi.post(
     return c.json({ blob, size: data.length }, 201);
   },
 );
+
+// Click-to-source: page, x and y (PDF points from the page's top left) -> the file and line TeX wrote there
+const lastSource = new Map<string, number>();
+projectsApi.get("/:id/source", async (c) => {
+  const id = c.req.param("id");
+  const user = c.get("user").id;
+  if (!(await roleIn(id, user))) return c.json({ error: "not found" }, 404);
+  const page = Number(c.req.query("page"));
+  const x = Number(c.req.query("x"));
+  const y = Number(c.req.query("y"));
+  if (!Number.isInteger(page) || page < 1 || page > 10_000 || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > 10_000 || y > 10_000)
+    return c.json({ error: "bad position" }, 400);
+  if (Date.now() - (lastSource.get(user) ?? 0) < 200) return c.json({ error: "too fast" }, 429);
+  lastSource.set(user, Date.now());
+  const at = await sourceAt(id, page, x, y);
+  return at ? c.json(at) : c.json({ error: "no source for that spot" }, 404);
+});
 
 projectsApi.get("/:id/pdf", async (c) => {
   const id = c.req.param("id");
