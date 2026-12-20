@@ -56,7 +56,7 @@ meApi.get("/export", async (c) => {
   const [account] = await sql`
     select id, name, email, created_at, last_active_at, tos_version, tos_accepted_at, tips_seen_at from users where id = ${id}`;
   const projects = await sql`
-    select p.id, p.name, p.type, p.created_at, m.role from project_members m join projects p on p.id = m.project_id
+    select p.id, p.name, p.type, p.created_at, m.role, m.edit_requested_at from project_members m join projects p on p.id = m.project_id
     where m.user_id = ${id} order by p.created_at`;
   const sessions = await sql`
     select p.name as project, s.connected_at, s.disconnected_at from presence s left join projects p on p.id = s.project_id
@@ -72,7 +72,7 @@ meApi.get("/export", async (c) => {
     ["README.txt", Buffer.from(
       "Your data from typewrit.app.\n\n" +
       "account.json   your account: name, email, when you joined, accepted the terms and were last active\n" +
-      "projects.json  the projects you're in and your role\n" +
+      "projects.json  the projects you're in, your role, and when you asked for edit access\n" +
       "projects/      their files\n" +
       "sessions.json  when you had a project open (kept 24 months)\n" +
       "compiles.json  the LaTeX compiles you started (kept 24 months)\n" +

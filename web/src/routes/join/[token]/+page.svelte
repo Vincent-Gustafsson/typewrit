@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { InlineLoading, InlineNotification, Link } from 'carbon-components-svelte';
+  import { InlineNotification, Link } from 'carbon-components-svelte';
   import ArrowLeft from 'carbon-icons-svelte/lib/ArrowLeft.svelte';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { api } from '../../../lib/api';
   import { me } from '../../../lib/session';
+  import Loading from '../../../project/Loading.svelte';
 
   // Join after login and sign-up, then open the project
   let error = $state('');
@@ -19,11 +20,11 @@
   });
 </script>
 
-<div class="narrow-page">
-  {#if error}
+{#if error}
+  <div class="narrow-page">
     <InlineNotification kind="info" lowContrast hideCloseButton title="Can't join" subtitle={error} />
     <Link href="/" icon={ArrowLeft}>All projects</Link>
-  {:else}
-    <InlineLoading description="Joining the project…" />
-  {/if}
-</div>
+  </div>
+{:else}
+  <Loading text="Joining the project…" handoff />
+{/if}

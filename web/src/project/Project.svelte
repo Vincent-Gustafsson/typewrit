@@ -51,7 +51,7 @@
   import AddComment from 'carbon-icons-svelte/lib/AddComment.svelte';
   import { readComments, addComment, addReply, setResolved, deleteComment, moveComment, pin, placeOf, DRAFT, type CommentItem } from '../lib/comments';
   import { editorSettings, fontSizes } from '../lib/editor-settings';
-  import { api, apiBytes, json, type Project, type ProjectType } from '../lib/api';
+  import { api, apiBytes, json, type Member, type Project, type ProjectType } from '../lib/api';
   import { demoMain, demoProject, demoText, demoTypes } from '../lib/demo';
 
   export let id: string;
@@ -338,6 +338,18 @@
 
   let shareOpen = false;
   let share: ShareDialog;
+  // Viewers can ask for edit access; the owner sees how many are waiting as a badge on Share
+  let requested = false;
+  let requests = 0;
+  $: if (project?.role !== 'viewer') requested = false;
+  const requestEdit = () => api(`/projects/${id}/request-edit`, { method: 'POST' }).then(() => (requested = true)).catch(() => {});
+  // The owner counts everyone's requests; a viewer's own request is what the button remembers (the server only shows each person their own)
+  async function loadRequests() {
+    const members = await api<Member[]>(`/projects/${id}/members`).catch(() => []);
+    requests = members.filter((m) => m.editRequested).length;
+    if (project?.role === 'viewer') requested = members.some((m) => m.id === user.id && m.editRequested);
+  }
+  $: if ((project?.role === 'owner' || project?.role === 'viewer') && !guest) loadRequests();
   $: viewOnly = project?.role === 'viewer' || (!!guest && locked);
 
   // Moves an element into the app header's slot for page tools (App.svelte), and out again
@@ -360,7 +372,10 @@
   type Message = { type: 'project' | 'members' | 'removed' } | { type: 'compiling' } | { type: 'compiled'; version: number; ok: boolean; log?: string; warnings?: string };
   async function onMessage(msg: Message) {
     if (msg.type === 'project') return loadProject();
-    if (msg.type === 'members') return void (shareOpen && share?.refresh());
+    if (msg.type === 'members') {
+      if (project?.role === 'owner' || project?.role === 'viewer') loadRequests();
+      return void (shareOpen && share?.refresh());
+    }
     if (msg.type === 'removed') { // the owner took us off the project
       provider.destroy();
       return void (notFound = true);
@@ -860,7 +875,10 @@
     {/if}
     <HeaderGlobalAction iconDescription="Download project (.zip)" tooltipAlignment="end" icon={DocumentDownload}
       on:click={() => project && downloadZip(id, project.name)} />
-    <HeaderGlobalAction iconDescription="Share" tooltipAlignment="end" icon={Share} on:click={() => (shareOpen = true)} />
+    <span class="share-wrap">
+      <HeaderGlobalAction iconDescription="Share" tooltipAlignment="end" icon={Share} on:click={() => (shareOpen = true)} />
+      {#if requests}<span class="badge" aria-label="{requests} waiting for edit access">{requests}</span>{/if}
+    </span>
     {/if}
   </div>
   {#if !guest}
@@ -884,6 +902,9 @@
         <EditorToolbar {editor} {kit} bind:symbolsOpen={$editorSettings.symbols} />
       {:else}
         <span class="fill"></span>
+      {/if}
+      {#if project?.role === 'viewer' && !guest}
+        <Button kind="tertiary" size="field" disabled={requested} on:click={requestEdit}>{requested ? 'Edit access requested' : 'Request edit access'}</Button>
       {/if}
       {#if status !== WebSocketStatus.Connected && files}<span class="label offline">Reconnecting…</span>{/if}
       {#if commentsProvider && text && files}
@@ -1083,6 +1104,8 @@
   .header-tools :global(.bx--user-avatar-group) { padding: 0 4px; }
   .person { padding: 0; border: 0; background: none; cursor: pointer; display: inline-flex; }
   .person:disabled { cursor: default; }
+  .share-wrap { position: relative; display: inline-flex; }
+  .badge { position: absolute; top: 6px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--cds-support-error); color: #fff; font-size: 11px; line-height: 16px; text-align: center; pointer-events: none; }
   .types { display: flex; align-self: stretch; }
   .types button {
     all: unset; cursor: pointer; padding: 0 12px; display: flex; align-items: center; font-size: 14px; color: #c6c6c6;
