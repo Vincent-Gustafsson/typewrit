@@ -14,6 +14,7 @@ An Overleaf-style editor for short reports and papers (made for university work,
 - Ask before adding a dependency, a service or a new pattern.
 - TypeScript only. Everything runs in containers; don't assume Node on the host.
 - Commit only when asked. Keep this file up to date.
+- **No Claude co-author or attribution lines in commits** (the user's rule). `.githooks/commit-msg` rejects them; after cloning run `git config core.hooksPath .githooks` once.
 - **Branches (from 2026-12-19):** every feature or larger change is built on its own branch (`comments`, `templates` earlier), not on `main`, which deploys on every push. Commit on the branch when asked; merge into `main` (and push) only when the user says so. Small fixes may still go straight to `main` if the user asks for that.
 - The user wants to approve the work **stage by stage** (not every edit): finish a stage, report, wait.
 
