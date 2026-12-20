@@ -271,7 +271,7 @@ projectsApi.put(
     if (project?.type !== "typst") return c.json({ error: "only Typst projects send their thumbnail" }, 400);
     const png = new Uint8Array(await c.req.arrayBuffer());
     if (png.length < 8 || ![0x89, 0x50, 0x4e, 0x47].every((b, i) => png[i] === b)) return c.json({ error: "not a PNG" }, 400);
-    return (await storeThumbnail(id, png)) ? c.body(null, 204) : c.json({ error: "too soon" }, 429);
+    return (await storeThumbnail(id, png, c.req.query("now") === "1")) ? c.body(null, 204) : c.json({ error: "too soon" }, 429);
   },
 );
 
@@ -284,7 +284,7 @@ projectsApi.put("/:id/excerpt", async (c) => {
   if (role === "viewer") return c.json({ error: "you can only view this project" }, 403);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   if (typeof body.text !== "string" || body.text.length > 1200) return c.json({ error: "text must be at most 1200 characters" }, 400);
-  if (Date.now() - (lastExcerpt.get(id) ?? 0) < 10_000) return c.json({ error: "too soon" }, 429);
+  if (c.req.query("now") !== "1" && Date.now() - (lastExcerpt.get(id) ?? 0) < 3_000) return c.json({ error: "too soon" }, 429);
   lastExcerpt.set(id, Date.now());
   await db.update(projects).set({ excerpt: body.text }).where(and(eq(projects.id, id), eq(projects.type, "markdown")));
   return c.body(null, 204);
