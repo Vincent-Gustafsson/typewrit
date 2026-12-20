@@ -11,6 +11,7 @@
   export let projectName: string;
   export let me: { id: string; name: string };
   export let role: Role; // mine
+  export let beforeTemplate: (() => Promise<void>) | undefined = undefined; // the open project sends its latest picture first
   export let online: Set<string> = new Set(); // user ids in the project right now
   export let onleft: () => void = () => {};
 
@@ -45,10 +46,18 @@
   const makeLink = (r: Invite['role'], reset = false) =>
     attempt(async () => { invites = await api<Invite[]>(`/projects/${projectId}/invites`, json('POST', { role: r, reset })); });
   const templateUrl = (t: Template) => `${location.origin}/t/${t.token}`;
+  // Making the snapshot can take a moment (the picture is made current first, which may wait for a compile)
+  let templateBusy = false;
   const saveTemplate = (created: boolean) =>
-    attempt(async () => {
-      template = await api<Template>(`/projects/${projectId}/template`, { method: 'POST' });
-      if (created) api('/events', json('POST', { events: [{ name: 'template.created' }] })).catch(() => {});
+    templateBusy ? Promise.resolve() : attempt(async () => {
+      templateBusy = true;
+      try {
+        await beforeTemplate?.(); // the project's picture is up to date before the template copies it
+        template = await api<Template>(`/projects/${projectId}/template`, { method: 'POST' });
+        if (created) api('/events', json('POST', { events: [{ name: 'template.created' }] })).catch(() => {});
+      } finally {
+        templateBusy = false;
+      }
     });
   const listings = [
     { id: 'none', text: 'Link only' },
@@ -103,12 +112,12 @@
         {#if template}
           <div class="copy"><CopyInput hideLabel labelText="Template link" value={templateUrl(template)} size="sm" feedback="Link copied" iconDescription="Copy link" /></div>
           <OverflowMenu flipped size="sm" iconDescription="More">
-            <OverflowMenuItem text="Update template" on:click={() => saveTemplate(false)} />
+            <OverflowMenuItem text={templateBusy ? 'Updating…' : 'Update template'} disabled={templateBusy} on:click={() => saveTemplate(false)} />
             <OverflowMenuItem text="Turn off" on:click={turnOffTemplate} />
           </OverflowMenu>
         {:else}
           <span class="off">Off</span>
-          <Button kind="ghost" size="small" icon={LinkIcon} on:click={() => saveTemplate(true)}>Create template link</Button>
+          <Button kind="ghost" size="small" icon={LinkIcon} disabled={templateBusy} on:click={() => saveTemplate(true)}>{templateBusy ? 'Creating…' : 'Create template link'}</Button>
         {/if}
       </div>
       {#if template}
@@ -118,7 +127,7 @@
           <p class="hint">In the library, every logged-in person can find it and see its name, with your name if you choose. People can report it.</p>
         </div>
       {/if}
-      {#if template}<p class="hint">Snapshot from {new Date(template.updatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · used {template.uses} {template.uses === 1 ? 'time' : 'times'}</p>{/if}
+      {#if template}<p class="hint">{#if templateBusy}Updating the template…{:else}Snapshot from {new Date(template.updatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · used {template.uses} {template.uses === 1 ? 'time' : 'times'}{/if}</p>{/if}
     </section>
   {/if}
   {#if error}<InlineNotification kind="error" lowContrast title="" subtitle={error} on:close={() => (error = '')} />{/if}

@@ -9,7 +9,9 @@ import { projectFiles } from "./collab.ts";
 import { db } from "./db/index.ts";
 import { documents, projectMembers, projects, templateReports, templates, users } from "./db/schema.ts";
 import { blobPath, projectDir, templateBlobPath, templateDir, templateThumbPath, thumbPath } from "./files.ts";
+import { isCompiling } from "./compile.ts";
 import { roleIn } from "./projects.ts";
+import { thumbnailNow } from "./thumbs.ts";
 import { log } from "./telemetry.ts";
 import { diskLow, fullMessage, MAX_PROJECTS, projectsMessage, QUOTA, quotaMessage, storageUsed } from "./storage.ts";
 
@@ -59,6 +61,9 @@ export const projectTemplateApi = new Hono<Env>()
     if (!mine) return c.json({ error: "not found" }, 404);
     if (mine !== "owner") return c.json({ error: "only the owner manages the template" }, 403);
     if (await diskLow()) return c.json({ error: fullMessage }, 507);
+    // The picture is copied too: let a compile that is running finish, and make a thumbnail that is waiting its turn
+    for (let i = 0; i < 100 && isCompiling(id); i++) await new Promise((r) => setTimeout(r, 200));
+    await thumbnailNow(id).catch(() => {});
     const [p] = await db.select().from(projects).where(eq(projects.id, id));
     const [old] = await db.select({ bytes: templates.bytes }).from(templates).where(eq(templates.projectId, id));
     const snap = await snapshot(id);

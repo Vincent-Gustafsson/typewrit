@@ -61,10 +61,19 @@ async function makeThumbnail(id: string) {
   }
 }
 
-/** A thumbnail the browser drew (Typst); at most one per project every 3 s */
-export async function storeThumbnail(id: string, png: Uint8Array) {
+/** One that is waiting for its turn is made now (a template is about to copy it) */
+export async function thumbnailNow(id: string) {
+  const timer = waiting.get(id);
+  if (!timer) return;
+  clearTimeout(timer);
+  waiting.delete(id);
+  await (queue = queue.then(() => makeThumbnail(id)));
+}
+
+/** A thumbnail the browser drew (Typst); at most one per project every 3 s, unless it is needed right now */
+export async function storeThumbnail(id: string, png: Uint8Array, force = false) {
   const now = Date.now();
-  if (now - (lastMade.get(id) ?? 0) < 3_000) return false;
+  if (!force && now - (lastMade.get(id) ?? 0) < 3_000) return false;
   lastMade.set(id, now);
   await mkdir(dirname(thumbPath(id)), { recursive: true });
   await writeFile(`${thumbPath(id)}.tmp`, png);

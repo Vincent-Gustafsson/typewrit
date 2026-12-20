@@ -538,17 +538,22 @@
     clearTimeout(thumbTimer);
     thumbTimer = setTimeout(sendThumbnail, first ? 1500 : 5000);
   }
-  async function sendThumbnail() {
+  async function sendThumbnail(now = false) {
     clearTimeout(thumbTimer);
     const source = thumbSource;
     thumbSource = undefined;
     if (!source) return;
     try {
       const png = await (await import('../lib/thumbnail')).pageOnePng(source);
-      if (png) await api(`/projects/${id}/thumbnail`, { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: png });
+      if (png) await api(`/projects/${id}/thumbnail${now === true ? '?now=1' : ''}`, { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: png });
     } catch { /* the card keeps its last thumbnail */ }
   }
   onDestroy(() => void sendThumbnail());
+  // A template is about to copy the project's picture: send the latest one now, whatever the waits
+  async function sendPictures() {
+    await sendThumbnail(true);
+    await sendExcerpt(true);
+  }
 
   // Markdown: the start of the first .md file, drawn as the thumbnail
   let excerptTimer: ReturnType<typeof setTimeout> | undefined;
@@ -564,13 +569,13 @@
       return f && !(f instanceof Y.Text) ? `${start}blob:${(f as { blob: string }).blob}` : m;
     });
   }
-  async function sendExcerpt() {
+  async function sendExcerpt(now = false) {
     clearTimeout(excerptTimer);
     if (!files || viewOnly || !project || guest) return;
     const text = mdExcerpt();
     if (text === (excerptSent ?? '')) return;
     excerptSent = text;
-    try { await api(`/projects/${id}/excerpt`, json('PUT', { text })); } catch { /* the card keeps the last one */ }
+    try { await api(`/projects/${id}/excerpt${now === true ? '?now=1' : ''}`, json('PUT', { text })); } catch { /* the card keeps the last one */ }
   }
   $: if (markdown && files && project && !viewOnly && !guest && !excerptWatching) {
     excerptWatching = true;
@@ -847,7 +852,7 @@
     {/if}
   </div>
   {#if !guest}
-    <ShareDialog bind:this={share} bind:open={shareOpen} projectId={id} projectName={project.name} me={user}
+    <ShareDialog bind:this={share} bind:open={shareOpen} beforeTemplate={sendPictures} projectId={id} projectName={project.name} me={user}
       role={project.role} {online} onleft={() => goto('/')} />
   {/if}
 {/if}
