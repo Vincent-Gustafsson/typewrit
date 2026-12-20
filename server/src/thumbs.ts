@@ -1,5 +1,5 @@
 // Project thumbnails: one PNG per project, shared by everyone in it. LaTeX: the server turns page 1 of the
-// PDF it just built into a small image with Ghostscript. Made at most every 30 s per project, one at a time.
+// PDF it just built into a small image with Ghostscript. Made at most every 10 s per project, one at a time.
 import { copyFile, mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { and, eq, isNull } from "drizzle-orm";
@@ -9,7 +9,7 @@ import { pdfPath, projectsRoot, thumbPath } from "./files.ts";
 import { runSandboxed } from "./sandbox.ts";
 import { errorFields, log } from "./telemetry.ts";
 
-const MIN_GAP = 30_000;
+const MIN_GAP = 10_000;
 const TIMEOUT = 10_000;
 const DPI = 50; // an A4 page comes out about 410 px wide
 
@@ -61,10 +61,10 @@ async function makeThumbnail(id: string) {
   }
 }
 
-/** A thumbnail the browser drew (Typst); at most one per project every 10 s */
+/** A thumbnail the browser drew (Typst); at most one per project every 3 s */
 export async function storeThumbnail(id: string, png: Uint8Array) {
   const now = Date.now();
-  if (now - (lastMade.get(id) ?? 0) < 10_000) return false;
+  if (now - (lastMade.get(id) ?? 0) < 3_000) return false;
   lastMade.set(id, now);
   await mkdir(dirname(thumbPath(id)), { recursive: true });
   await writeFile(`${thumbPath(id)}.tmp`, png);
