@@ -88,7 +88,7 @@ body { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; }
   display: flex; align-items: center; height: 48px; flex: none; min-width: 0;
   padding-left: 16px; border-bottom: 1px solid var(--divider); white-space: nowrap;
 }
-.pane-bar .label { font-size: 14px; color: var(--cds-text-secondary); overflow: hidden; text-overflow: ellipsis; }
+.pane-bar .label { font-size: 14px; color: var(--cds-text-secondary); line-height: 1.5; overflow: hidden; text-overflow: ellipsis; } /* tall enough that the clipping for the ellipsis doesn't cut descenders (g, y) */
 .pane-bar .bx--btn--icon-only {
   flex: none; width: 40px; height: 40px; min-height: 40px; padding: 0; justify-content: center; align-items: center;
 }

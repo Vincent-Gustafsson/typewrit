@@ -528,7 +528,7 @@
     if (first && project.thumbAt) return;
     thumbSource = source;
     clearTimeout(thumbTimer);
-    thumbTimer = setTimeout(sendThumbnail, first ? 1500 : 20_000);
+    thumbTimer = setTimeout(sendThumbnail, first ? 1500 : 5000);
   }
   async function sendThumbnail() {
     clearTimeout(thumbTimer);
@@ -570,7 +570,7 @@
     excerptTimer = setTimeout(sendExcerpt, 1500);
     files.observeDeep(() => {
       clearTimeout(excerptTimer);
-      excerptTimer = setTimeout(sendExcerpt, 20_000);
+      excerptTimer = setTimeout(sendExcerpt, 5000);
     });
   }
   onDestroy(() => void sendExcerpt());

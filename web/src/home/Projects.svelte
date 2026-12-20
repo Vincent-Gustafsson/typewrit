@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import {
     Search, Button, OverflowMenu, OverflowMenuItem, Modal, TextInput, InlineNotification,
     Dropdown,
@@ -32,6 +33,27 @@
   let projects: Project[] | undefined;
   let error = '';
   api<Project[]>('/projects').then((p) => (projects = p)).catch((e) => (error = String(e)));
+
+  // Thumbnails and excerpts are made a few seconds after the last edit, often just after this list was fetched
+  // (leaving a project sends one on the way out): look again shortly, and when the tab comes back into view.
+  async function refreshPictures() {
+    const fresh = await api<Project[]>('/projects').catch(() => undefined);
+    if (!fresh || !projects) return;
+    const byId = new Map(fresh.map((p) => [p.id, p]));
+    projects = projects.map((p) => {
+      const f = byId.get(p.id);
+      return f ? { ...p, thumbAt: f.thumbAt, excerpt: f.excerpt } : p;
+    });
+  }
+  onMount(() => {
+    const timers = [setTimeout(refreshPictures, 4000), setTimeout(refreshPictures, 15_000)];
+    const visible = () => document.visibilityState === 'visible' && refreshPictures();
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      timers.forEach(clearTimeout);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  });
 
   function ago(iso: string) {
     const min = (Date.now() - Date.parse(iso)) / 60000;
