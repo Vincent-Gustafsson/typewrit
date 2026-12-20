@@ -16,6 +16,8 @@
   import { Button } from 'carbon-components-svelte';
   import Light from 'carbon-icons-svelte/lib/Light.svelte';
   import Asleep from 'carbon-icons-svelte/lib/Asleep.svelte';
+  import Locked from 'carbon-icons-svelte/lib/Locked.svelte';
+  import Checkmark from 'carbon-icons-svelte/lib/Checkmark.svelte';
   import LogoGlyph from '../lib/LogoGlyph.svelte';
   import { onMount } from 'svelte';
   import { InlineNotification } from 'carbon-components-svelte';
@@ -65,6 +67,33 @@
         </div>
         <p class="fine">Free, no password needed. <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
       </div>
+    </section>
+
+    <section class="compare">
+      <h2>Free is a feature.</h2>
+      <p class="lead">Overleaf is great, and has been for years. Some of what it keeps behind a paid plan, we just give you.</p>
+      <div class="scroll">
+        <table>
+          <caption class="sr">typewrit compared with Overleaf</caption>
+          <thead>
+            <tr>
+              <th scope="col"><span class="sr">What</span></th>
+              <th scope="col">typewrit<small>Free</small></th>
+              <th scope="col">Overleaf<small>Free, or Student at $98/year</small></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Price</th><td class="yes"><Checkmark size={20} />Free</td><td>Free, or $98/year for the good bits</td></tr>
+            <tr><th scope="row">Co-authors per project</th><td class="yes"><Checkmark size={20} />No limit</td><td class="paid"><Locked size={16} />1 on Free, 10 on Student</td></tr>
+            <tr><th scope="row">Symbol palette</th><td class="yes"><Checkmark size={20} />Yes</td><td class="paid"><Locked size={16} />Student plan</td></tr>
+            <tr><th scope="row">Formats</th><td class="yes"><Checkmark size={20} />LaTeX, Typst and Markdown</td><td>LaTeX</td></tr>
+            <tr><th scope="row">Comments</th><td class="yes"><Checkmark size={20} />Yes</td><td class="yes"><Checkmark size={20} />Yes</td></tr>
+            <tr><th scope="row">Templates</th><td class="yes"><Checkmark size={20} />Yes, a small library that grows</td><td class="yes"><Checkmark size={20} />Yes, thousands</td></tr>
+            <tr><th scope="row">Version history</th><td>On its way</td><td class="paid"><Locked size={16} />24 hours on Free, full on Student</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Overleaf's plans as listed on overleaf.com on 20 December 2026. Plans change, so check theirs too.</p>
     </section>
 
     <section class="row">
@@ -149,6 +178,21 @@
   h2 { font-size: 40px; font-weight: 300; line-height: 1.15; letter-spacing: -.02em; }
   .text p:not(.num) { max-width: 420px; margin-top: 16px; font-size: 16px; line-height: 1.6; color: var(--cds-text-secondary); }
 
+  .compare { padding: 88px 0; border-bottom: 1px solid var(--cds-border-subtle-01); }
+  .compare .lead { max-width: 560px; margin-top: 16px; font-size: 16px; line-height: 1.6; color: var(--cds-text-secondary); }
+  .scroll { margin-top: 40px; overflow-x: auto; }
+  table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 16px; }
+  th, td { padding: 16px 20px 16px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--cds-border-subtle-01); }
+  thead th { padding-bottom: 12px; font-size: 24px; font-weight: 300; letter-spacing: -.01em; }
+  thead th small { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--cds-text-secondary); }
+  tbody th { width: 26%; font-weight: 400; color: var(--cds-text-secondary); }
+  td { width: 37%; line-height: 1.45; }
+  td :global(svg) { margin-right: 8px; vertical-align: -4px; }
+  .yes :global(svg) { color: var(--cds-support-success, #24a148); }
+  .paid { color: var(--cds-text-secondary); }
+  .paid :global(svg) { vertical-align: -2px; }
+  .note { margin-top: 16px; font-size: 12px; color: var(--cds-text-helper); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .formats { display: grid; gap: 28px; }
   .formats dt { font-size: 28px; font-weight: 300; letter-spacing: -.01em; }
   .formats dd { margin-top: 4px; font-size: 16px; line-height: 1.55; color: var(--cds-text-secondary); }
@@ -162,7 +206,7 @@
     nav { padding-right: 8px; }
     .hero, .row { grid-template-columns: 1fr; gap: 32px; }
     .hero { padding: 56px 0; }
-    .row { padding: 56px 0; }
+    .row, .compare { padding: 56px 0; }
     h2 { font-size: 32px; }
     .formats dt, .facts { font-size: 24px; }
   }
