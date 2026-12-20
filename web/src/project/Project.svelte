@@ -20,6 +20,7 @@
   import Settings from 'carbon-icons-svelte/lib/Settings.svelte';
   import Renew from 'carbon-icons-svelte/lib/Renew.svelte';
   import Download from 'carbon-icons-svelte/lib/Download.svelte';
+  import OverflowMenuHorizontal from 'carbon-icons-svelte/lib/OverflowMenuHorizontal.svelte';
   import Printer from 'carbon-icons-svelte/lib/Printer.svelte';
   import Close from 'carbon-icons-svelte/lib/Close.svelte';
   import Copy from 'carbon-icons-svelte/lib/Copy.svelte';
@@ -169,6 +170,49 @@
   $: shownComments = $editorSettings.comments ? allComments.filter((c) => !c.resolved) : [];
   $: resolvedList = commentList.filter((c) => c.resolved);
   let resolvedOpen = false;
+  // The preview bar's tools: what doesn't fit moves, from the right, into "…" (as in the editor's toolbar)
+  let toolsW = 0;
+  let toolsMore: HTMLButtonElement | HTMLAnchorElement | null = null;
+  let toolsMoreOpen = false;
+  let toolsMoreX = 0;
+  let toolsMoreY = 0;
+  function openToolsMore() {
+    const r = toolsMore!.getBoundingClientRect();
+    toolsMoreX = r.right - 208;
+    toolsMoreY = r.bottom;
+    toolsMoreOpen = true;
+    tick().then(() => {
+      const w = Array.from(document.querySelectorAll<HTMLElement>('.bx--menu--open')).pop()?.offsetWidth;
+      if (w) toolsMoreX = r.right - w;
+    });
+  }
+  function downloadPdfNow() {
+    const a = document.createElement('a');
+    a.href = pdfUrl;
+    a.download = project ? pdfName(project) : 'report.pdf';
+    a.click();
+  }
+  $: allTools = [
+    ...(hasPages ? [
+      { id: 'out', w: 40, label: 'Zoom out', icon: ZoomOut, run: () => viewer.zoomBy(1 / 1.2) },
+      { id: 'pct', w: 52, label: `Actual size (${Math.round(zoom * 100)}%)`, icon: undefined, run: () => viewer.actualSize() },
+      { id: 'in', w: 40, label: 'Zoom in', icon: ZoomIn, run: () => viewer.zoomBy(1.2) },
+      { id: 'fit', w: 40, label: 'Fit width', icon: FitToWidth, on: fit, run: () => viewer.fitWidth() },
+      { id: 'inv', w: 40, label: inverted ? 'Normal colours' : 'Invert colours', icon: Contrast, on: inverted, run: toggleInvert },
+    ] : []),
+    { id: 'dl', w: hasPages ? 49 : 40, label: 'Download PDF', icon: Download, disabled: !pdfUrl, run: downloadPdfNow },
+    { id: 'print', w: 40, label: 'Print PDF (Ctrl+P)', icon: Printer, disabled: !pdfUrl, run: printPdf },
+  ];
+  $: shownCount = (() => {
+    if (!toolsW) return allTools.length;
+    for (let n = allTools.length; n > 0; n--) {
+      const used = allTools.slice(0, n).reduce((a, t) => a + t.w, 0) + (n < allTools.length ? 40 : 0);
+      if (used <= toolsW) return n;
+    }
+    return 0;
+  })();
+  $: shownTools = allTools.slice(0, shownCount);
+  $: hiddenTools = allTools.slice(shownCount);
   let menuOpen = false;
   let commentButton: HTMLButtonElement | HTMLAnchorElement | null = null;
   let menuX = 0;
@@ -882,21 +926,28 @@
       <div class="pane-bar">
         <span class="label">PDF</span>
         {#if guest && latex && stale && !compiling}<span class="label stale">Press Recompile (Ctrl+S) to update</span>{/if}
-        <div class="tools">
-          {#if hasPages}
-            <Button kind="ghost" size="field" iconOnly icon={ZoomOut} iconDescription="Zoom out" tooltipPosition="bottom" on:click={() => viewer.zoomBy(1 / 1.2)} />
-            <button class="pct" title="Actual size" on:click={() => viewer.actualSize()}>{Math.round(zoom * 100)}%</button>
-            <Button kind="ghost" size="field" iconOnly icon={ZoomIn} iconDescription="Zoom in" tooltipPosition="bottom" on:click={() => viewer.zoomBy(1.2)} />
-            <Button kind="ghost" size="field" iconOnly icon={FitToWidth} iconDescription="Fit width" tooltipPosition="bottom"
-              isSelected={fit} on:click={() => viewer.fitWidth()} />
-            <Button kind="ghost" size="field" iconOnly icon={Contrast} iconDescription={inverted ? 'Normal colours' : 'Invert colours'} tooltipPosition="bottom"
-              isSelected={inverted} on:click={toggleInvert} />
-            <span class="sep"></span>
+        <div class="tools" bind:clientWidth={toolsW}>
+          {#each shownTools as t (t.id)}
+            {#if t.id === 'pct'}
+              <button class="pct" title="Actual size" on:click={t.run}>{Math.round(zoom * 100)}%</button>
+            {:else if t.id === 'dl'}
+              {#if hasPages}<span class="sep"></span>{/if}
+              <Button kind="ghost" size="field" iconOnly icon={Download} iconDescription="Download PDF" tooltipPosition="bottom"
+                href={pdfUrl || undefined} download={project ? pdfName(project) : 'report.pdf'} disabled={!pdfUrl} />
+            {:else}
+              <Button kind="ghost" size="field" iconOnly icon={t.icon} iconDescription={t.label} tooltipPosition="bottom"
+                isSelected={t.on} disabled={t.disabled} on:click={t.run} />
+            {/if}
+          {/each}
+          {#if hiddenTools.length}
+            <Button kind="ghost" size="field" iconOnly icon={OverflowMenuHorizontal} iconDescription="More" tooltipPosition="bottom"
+              bind:ref={toolsMore} on:click={openToolsMore} />
+            <ContextMenu target={toolsMore} bind:open={toolsMoreOpen} bind:x={toolsMoreX} bind:y={toolsMoreY}>
+              {#each hiddenTools as t (t.id)}
+                <ContextMenuOption labelText={t.label} icon={t.icon} disabled={t.disabled} on:click={t.run} />
+              {/each}
+            </ContextMenu>
           {/if}
-          <Button kind="ghost" size="field" iconOnly icon={Download} iconDescription="Download PDF" tooltipPosition="bottom"
-            href={pdfUrl || undefined} download={project ? pdfName(project) : 'report.pdf'} disabled={!pdfUrl} />
-          <Button kind="ghost" size="field" iconOnly icon={Printer} iconDescription="Print PDF (Ctrl+P)" tooltipPosition="bottom"
-            on:click={printPdf} disabled={!pdfUrl} />
         </div>
         <Button class="btn-main recompile {compiling ? 'busy' : ''}" icon={Renew} on:click={() => (latex ? recompile() : typstCompile())} disabled={!files || compiling}>
           {compiling ? 'Compiling…' : 'Recompile'}
