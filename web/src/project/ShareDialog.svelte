@@ -108,6 +108,10 @@
       if (m.id === me.id) return onleft();
       members = members.filter((x) => x.id !== m.id);
     });
+  const leave = () => {
+    const mine = members.find((m) => m.id === me.id);
+    if (mine) remove(mine);
+  };
   const pickRole = async (m: Member, id: string) => {
     if (id === m.role) return;
     await (id === 'remove' ? remove(m) : setRole(m, id as Role));
@@ -115,8 +119,9 @@
   };
 </script>
 
-<Modal bind:open size="sm" modalHeading={`Share “${projectName}”`}
-  primaryButtonText="Done" on:submit={() => (open = false)} on:close>
+<Modal bind:open size="sm" class="share-modal" modalHeading={`Share “${projectName}”`}
+  primaryButtonText="Done" secondaryButtonText={owner ? '' : 'Leave project'}
+  on:submit={() => (open = false)} on:click:button--secondary={leave} on:close>
   {#if error}<InlineNotification kind="error" lowContrast title="" subtitle={error} on:close={() => (error = '')} />{/if}
 
   <h3>Collaborators</h3>
@@ -139,9 +144,6 @@
             </div>
           {:else}
             <span class="role-text">{roleNames[m.role]}</span>
-            {#if !owner}
-              <span class="slot">{#if m.role !== 'owner' && m.id === me.id}<Button kind="ghost" size="small" on:click={() => remove(m)}>Leave</Button>{/if}</span>
-            {/if}
           {/if}
         </div>
       </ContainedListItem>
@@ -201,8 +203,13 @@
   .pick :global(.bx--list-box__menu) { left: auto; right: 0; margin-top: 4px; background-color: var(--cds-layer-01); }
   .pick :global(.bx--list-box__menu-item:hover) { background-color: var(--cds-layer-hover-01); }
   .pick :global(.bx--list-box__menu-item:not(:first-of-type) .bx--list-box__menu-item__option) { border-top-color: var(--cds-border-subtle-01); }
+  /* Carbon gives the outlined secondary button a border and the filled one none, so they came out 2px apart */
+  :global(.share-modal .bx--modal-footer .bx--btn) { box-sizing: border-box; height: 3rem; min-height: 3rem; }
+  /* Test: Leave project as a solid button instead of an outline (delete these three lines to go back to the app's outline) */
+  :global(.share-modal .bx--modal-footer .bx--btn--secondary) { background: var(--cds-layer-accent-01); box-shadow: none; }
+  :global(.share-modal .bx--modal-footer .bx--btn--secondary:hover) { background: var(--cds-layer-accent-hover-01); }
+  :global(.share-modal .bx--modal-footer .bx--btn--secondary:focus) { box-shadow: inset 0 0 0 2px var(--cds-focus); }
   .danger { color: var(--cds-text-error); }
   .who span.asked { color: var(--cds-text-primary); font-weight: 600; }
-  .slot { flex: none; width: 72px; display: flex; justify-content: flex-end; }
   .role-text { flex: none; font-size: 14px; color: var(--cds-text-secondary); padding-right: 40px; }
 </style>
