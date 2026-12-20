@@ -20,6 +20,7 @@
   import Settings from 'carbon-icons-svelte/lib/Settings.svelte';
   import Renew from 'carbon-icons-svelte/lib/Renew.svelte';
   import Download from 'carbon-icons-svelte/lib/Download.svelte';
+  import Reset from 'carbon-icons-svelte/lib/Reset.svelte';
   import OverflowMenuHorizontal from 'carbon-icons-svelte/lib/OverflowMenuHorizontal.svelte';
   import Printer from 'carbon-icons-svelte/lib/Printer.svelte';
   import Close from 'carbon-icons-svelte/lib/Close.svelte';
@@ -203,16 +204,23 @@
     { id: 'dl', w: hasPages ? 49 : 40, label: 'Download PDF', icon: Download, disabled: !pdfUrl, run: downloadPdfNow },
     { id: 'print', w: 40, label: 'Print PDF (Ctrl+P)', icon: Printer, disabled: !pdfUrl, run: printPdf },
   ];
+  // Only in the "…" menu: LaTeX builds keep their aux files between compiles, and a broken one can fail every compile
+  $: menuOnly = latex && !viewOnly && !guest
+    ? [{ id: 'clean', w: 0, label: 'Clear cache and recompile', icon: Reset, disabled: !files || compiling, run: cleanRecompile }]
+    : [];
+  function cleanRecompile() {
+    provider.sendStateless(JSON.stringify({ type: 'clean' }));
+  }
   $: shownCount = (() => {
     if (!toolsW) return allTools.length;
     for (let n = allTools.length; n > 0; n--) {
-      const used = allTools.slice(0, n).reduce((a, t) => a + t.w, 0) + (n < allTools.length ? 40 : 0);
+      const used = allTools.slice(0, n).reduce((a, t) => a + t.w, 0) + (n < allTools.length || menuOnly.length ? 40 : 0);
       if (used <= toolsW) return n;
     }
     return 0;
   })();
   $: shownTools = allTools.slice(0, shownCount);
-  $: hiddenTools = allTools.slice(shownCount);
+  $: hiddenTools = [...allTools.slice(shownCount), ...menuOnly];
   let menuOpen = false;
   let commentButton: HTMLButtonElement | HTMLAnchorElement | null = null;
   let menuX = 0;

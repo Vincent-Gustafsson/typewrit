@@ -1,6 +1,6 @@
 // LaTeX compiles: the server writes its own copy of the files (from the Yjs document) to
 // PROJECTS_DIR/<id>/ and runs latexmk there. Debounced after edits, never two at once per project.
-import { copyFile, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, parse } from "node:path";
 import { eq } from "drizzle-orm";
 import * as Y from "yjs";
@@ -96,7 +96,7 @@ export type Build = { version: number; ok: boolean; log?: string; warnings?: str
 export type CompileMessage = { type: "compiling" } | ({ type: "compiled" } & Build);
 type Notify = (msg: CompileMessage) => void;
 type Reason = "edit" | "open" | "recompile";
-type State = { timer?: NodeJS.Timeout; running: boolean; again?: { reason: Reason; by?: string }; last?: Build };
+type State = { timer?: NodeJS.Timeout; running: boolean; again?: { reason: Reason; by?: string; clean?: boolean }; last?: Build };
 const states = new Map<string, State>();
 const stateOf = (id: string) => states.get(id) ?? states.set(id, { running: false }).get(id)!;
 
@@ -110,11 +110,17 @@ export function scheduleCompile(id: string, doc: Y.Doc, notify: Notify, by?: str
   s.timer = setTimeout(() => compileNow(id, doc, notify, "edit", by), 1000);
 }
 
-/** Compile now; if one is already running, once more right after it */
-export async function compileNow(id: string, doc: Y.Doc, notify: Notify, reason: Reason, by?: string) {
+/** What a compile left in the folder (aux files, caches) goes; the sources are written again, uploads copied again, the last PDF stays until a new one replaces it */
+async function cleanFolder(id: string, dir: string) {
+  for (const name of await readdir(dir).catch(() => [] as string[])) if (name !== ".typewrit") await rm(join(dir, name), { recursive: true, force: true });
+  await rm(manifestPath(id), { force: true });
+}
+
+/** Compile now; if one is already running, once more right after it. `clean` empties the build folder first ("Clear cache and recompile") */
+export async function compileNow(id: string, doc: Y.Doc, notify: Notify, reason: Reason, by?: string, clean = false) {
   const s = stateOf(id);
   clearTimeout(s.timer);
-  if (s.running) return void (s.again = { reason, by });
+  if (s.running) return void (s.again = { reason, by, clean: clean || s.again?.clean });
   s.running = true;
   notify({ type: "compiling" });
   try {
@@ -122,6 +128,7 @@ export async function compileNow(id: string, doc: Y.Doc, notify: Notify, reason:
     if (!project || project.type !== "latex" || !project.mainFile) return;
     const dir = projectDir(id);
     const files = doc.getMap<FileEntry>("files");
+    if (clean) await cleanFolder(id, dir);
     await writeFiles(id, dir, files);
 
     const startedAt = new Date();
@@ -149,7 +156,7 @@ export async function compileNow(id: string, doc: Y.Doc, notify: Notify, reason:
     s.running = false;
     const again = s.again;
     s.again = undefined;
-    if (again) compileNow(id, doc, notify, again.reason, again.by);
+    if (again) compileNow(id, doc, notify, again.reason, again.by, again.clean);
   }
 }
 

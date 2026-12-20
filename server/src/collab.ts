@@ -279,8 +279,8 @@ export const collab = new Server<Context>({
 
   async onStateless({ payload, document, documentName, connection }) {
     const msg = (() => { try { return JSON.parse(payload); } catch { return null; } })();
-    if (msg?.type === "compile" && latexDocs.has(documentName))
-      compileNow(documentName, document, notifyAll(document), "recompile", (connection.context as Context).user.id);
+    if ((msg?.type === "compile" || (msg?.type === "clean" && !connection.readOnly)) && latexDocs.has(documentName))
+      compileNow(documentName, document, notifyAll(document), "recompile", (connection.context as Context).user.id, msg.type === "clean");
   },
 
   async onDisconnect({ context }) {
