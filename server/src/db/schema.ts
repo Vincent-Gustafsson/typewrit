@@ -67,6 +67,7 @@ export const projectMembers = pgTable(
     userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     role: text("role", { enum: ROLES }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    editRequestedAt: timestamp("edit_requested_at", { withTimezone: true }), // a viewer asked the owner for edit access
   },
   (t) => [
     primaryKey({ columns: [t.projectId, t.userId] }),

@@ -27,8 +27,8 @@ export type Me =
   | { signedUp: false; suggestedName: string; returning?: boolean; tosVersion: number };
 
 export type Role = 'owner' | 'editor' | 'viewer';
-export type Member = { id: string; name: string; role: Role };
-export type Invite = { role: 'editor' | 'viewer'; token: string };
+export type Member = { id: string; name: string; role: Role; editRequested: boolean };
+export type Invite = { role: 'viewer'; token: string };
 export type LibraryTemplate = {
   token: string; name: string; type: ProjectType; uses: number; updatedAt: string; hasThumb: boolean; excerpt: string | null; author?: string | null;
   projectId?: string; listing?: 'none' | 'named' | 'anonymous'; // only on my own

@@ -17,13 +17,16 @@ type SharedRole = (typeof SHARED_ROLES)[number];
 const isSharedRole = (r: unknown): r is SharedRole => SHARED_ROLES.includes(r as SharedRole);
 const newToken = () => randomBytes(16).toString("base64url");
 
-const membersOf = (projectId: string) =>
-  db
-    .select({ id: users.id, name: users.name, role: projectMembers.role })
+// editRequested is only shown to the owner, and to the person who asked
+async function membersOf(projectId: string, viewer: string, mine: string) {
+  const rows = await db
+    .select({ id: users.id, name: users.name, role: projectMembers.role, requested: projectMembers.editRequestedAt })
     .from(projectMembers)
     .innerJoin(users, eq(users.id, projectMembers.userId))
     .where(eq(projectMembers.projectId, projectId))
     .orderBy(sql`${projectMembers.role} = 'owner' desc`, asc(projectMembers.createdAt));
+  return rows.map(({ requested, ...m }) => ({ ...m, editRequested: !!requested && (mine === "owner" || m.id === viewer) }));
+}
 
 const invitesOf = (projectId: string) =>
   db.select({ role: projectInvites.role, token: projectInvites.token }).from(projectInvites).where(eq(projectInvites.projectId, projectId));
@@ -32,8 +35,19 @@ const invitesOf = (projectId: string) =>
 export const sharingApi = new Hono<Env>()
   .get("/:id/members", async (c) => {
     const id = c.req.param("id");
-    if (!(await roleIn(id, c.get("user").id))) return c.json({ error: "not found" }, 404);
-    return c.json(await membersOf(id));
+    const user = c.get("user").id;
+    const mine = await roleIn(id, user);
+    if (!mine) return c.json({ error: "not found" }, 404);
+    return c.json(await membersOf(id, user, mine));
+  })
+  // A viewer asks the owner to be made an editor; the owner sees it in the share dialog and on the Share button
+  .post("/:id/request-edit", async (c) => {
+    const id = c.req.param("id");
+    const user = c.get("user").id;
+    if ((await roleIn(id, user)) !== "viewer") return c.json({ error: "only viewers can ask for edit access" }, 400);
+    await db.update(projectMembers).set({ editRequestedAt: sql`coalesce(${projectMembers.editRequestedAt}, now())` }).where(and(eq(projectMembers.projectId, id), eq(projectMembers.userId, user)));
+    tellProject(id, { type: "members" });
+    return c.body(null, 204);
   })
   .patch("/:id/members/:userId", async (c) => {
     const { id, userId } = c.req.param();
@@ -44,10 +58,10 @@ export const sharingApi = new Hono<Env>()
     if (!isSharedRole(role)) return c.json({ error: "role must be editor or viewer" }, 400);
     const theirs = await roleIn(id, userId);
     if (!theirs || theirs === "owner") return c.json({ error: "not a member you can change" }, 400);
-    await db.update(projectMembers).set({ role }).where(and(eq(projectMembers.projectId, id), eq(projectMembers.userId, userId)));
+    await db.update(projectMembers).set({ role, editRequestedAt: null }).where(and(eq(projectMembers.projectId, id), eq(projectMembers.userId, userId)));
     memberChanged(id, userId, role);
     tellProject(id, { type: "members" });
-    return c.json(await membersOf(id));
+    return c.json(await membersOf(id, c.get("user").id, "owner"));
   })
   // The owner removes someone, or a member leaves
   .delete("/:id/members/:userId", async (c) => {
@@ -71,16 +85,16 @@ export const sharingApi = new Hono<Env>()
     if (mine !== "owner") return c.json({ error: "only the owner manages invite links" }, 403);
     return c.json(await invitesOf(id));
   })
-  // { role, reset? }: the link for that role, made if there is none; reset replaces it (the old one stops working)
+  // { reset? }: the project's view link, made if there is none; reset replaces it (the old one stops working).
+  // A link only ever gives view access: the owner promotes people to editor afterwards.
   .post("/:id/invites", async (c) => {
     const id = c.req.param("id");
     const user = c.get("user");
     const mine = await roleIn(id, user.id);
     if (!mine) return c.json({ error: "not found" }, 404);
     if (mine !== "owner") return c.json({ error: "only the owner manages invite links" }, 403);
-    const { role, reset } = (await c.req.json().catch(() => ({}))) as { role?: unknown; reset?: unknown };
-    if (!isSharedRole(role)) return c.json({ error: "role must be editor or viewer" }, 400);
-    const values = { projectId: id, role, token: newToken(), createdBy: user.id };
+    const { reset } = (await c.req.json().catch(() => ({}))) as { reset?: unknown };
+    const values = { projectId: id, role: "viewer" as const, token: newToken(), createdBy: user.id };
     if (reset) await db.insert(projectInvites).values(values).onConflictDoUpdate({ target: [projectInvites.projectId, projectInvites.role], set: { token: values.token, createdBy: user.id, createdAt: sql`now()` } });
     else await db.insert(projectInvites).values(values).onConflictDoNothing();
     return c.json(await invitesOf(id));

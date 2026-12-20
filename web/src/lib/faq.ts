@@ -26,7 +26,7 @@ export const faq: { q: string; a: string }[] = [
   },
   {
     q: 'Can I write with other people?',
-    a: 'Yes. Invite co-authors with a link, as editors or as viewers. You see each other\'s cursors and changes live, and who is in the project right now.'
+    a: 'Yes. Invite co-authors with a link. They join as viewers, and you make the ones you want editors. You see each other\'s cursors and changes live, and who is in the project right now.'
   },
   {
     q: 'Is typewrit an alternative to Overleaf?',
