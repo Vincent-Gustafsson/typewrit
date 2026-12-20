@@ -13,21 +13,22 @@ const MAX_INODES = 50_000;
 export const UNAVAILABLE = 125;
 export const DISK = -2;
 
-type Options = { timeout: number; env?: NodeJS.ProcessEnv; readonly?: string[]; writable?: string[]; memory?: number; fileSize?: number; stderr?: { text: string } };
+type Options = { timeout: number; env?: NodeJS.ProcessEnv; readonly?: string[]; writable?: string[]; memory?: number; fileSize?: number; stderr?: { text: string }; stdout?: { text: string } };
 
 /** Exit code; null if it timed out, DISK if it wrote too much, UNAVAILABLE if the kernel can't confine it */
 export async function runSandboxed(work: string, command: string[], o: Options): Promise<number | null> {
   const args = [script, work, (o.readonly ?? []).join(":"), (o.writable ?? []).join(":"),
     String(o.memory ?? 1536 * 2 ** 20), String(o.fileSize ?? 256 * 2 ** 20), ...command];
   const env = o.env ?? { PATH: process.env.PATH, HOME: work, TMPDIR: work };
-  return run("python3", args, work, { timeout: o.timeout, env, watchDisk: true, stderr: o.stderr });
+  return run("python3", args, work, { timeout: o.timeout, env, watchDisk: true, stderr: o.stderr, stdout: o.stdout });
 }
 
 /** Exit code, or null if it was killed. Its own process group, so a kill also gets pdflatex, biber… */
-export function run(cmd: string, args: string[], cwd: string, o: { timeout: number; env?: NodeJS.ProcessEnv; watchDisk?: boolean; stderr?: { text: string } }): Promise<number | null> {
+export function run(cmd: string, args: string[], cwd: string, o: { timeout: number; env?: NodeJS.ProcessEnv; watchDisk?: boolean; stderr?: { text: string }; stdout?: { text: string } }): Promise<number | null> {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd, detached: true, stdio: ["ignore", "ignore", o.stderr ? "pipe" : "ignore"], env: o.env });
+    const child = spawn(cmd, args, { cwd, detached: true, stdio: ["ignore", o.stdout ? "pipe" : "ignore", o.stderr ? "pipe" : "ignore"], env: o.env });
     // The last 2 KB: some errors (a file TeX may not open) are never written to the .log
+    child.stdout?.on("data", (d) => { o.stdout!.text = (o.stdout!.text + d).slice(-4000); });
     child.stderr?.on("data", (d) => { o.stderr!.text = (o.stderr!.text + d).slice(-2000); });
     let reason: "time" | "disk" | undefined;
     const kill = (why: "time" | "disk") => { reason ??= why; try { process.kill(-child.pid!, "SIGKILL"); } catch {} };

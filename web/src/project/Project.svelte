@@ -447,6 +447,18 @@
     const at = e.line ? `line ${e.line}` : e.line === null ? 'end of file' : '';
     return [fileOf(e), at].filter(Boolean).join(', ');
   }
+  // Double click on the PDF: the file and line TeX wrote there
+  async function showSource(page: number, x: number, y: number) {
+    const at = await api<{ file: string; line: number }>(`/projects/${id}/source?page=${page}&x=${x.toFixed(2)}&y=${y.toFixed(2)}`).catch(() => null);
+    if (!at) return;
+    if (at.file !== current && files?.has(at.file)) {
+      openFile(at.file);
+      await tick();
+      await new Promise(requestAnimationFrame);
+    }
+    editor?.jump(at.line);
+  }
+
   async function goTo(e: LatexError) {
     const file = fileOf(e);
     if (file && file !== current && files?.has(file)) {
@@ -704,7 +716,7 @@
   $: tips = project ? tipsFor(project) : [];
   function tipsFor(p: Project): Tip[] {
     const preview = {
-      latex: 'The PDF follows as you type, compiled on our server. Ctrl+S recompiles; the toolbar downloads or prints the PDF.',
+      latex: 'The PDF follows as you type, compiled on our server. Ctrl+S recompiles; double-click the page to jump to its source; the toolbar downloads or prints the PDF.',
       typst: 'The document follows as you type, compiled right in your browser. The toolbar downloads or prints the PDF.',
       markdown: 'The page follows as you type. Click a paragraph to jump to its line in the editor.',
     }[p.type];
@@ -967,7 +979,7 @@
         </Button>
       </div>
       <div class="body" class:inverted>
-        <PdfView bind:this={viewer} data={pdfData} bind:zoom bind:fit bind:pages />
+        <PdfView bind:this={viewer} data={pdfData} bind:zoom bind:fit bind:pages onsource={latex && !guest ? showSource : undefined} />
         <div class="status">
           {#if errors.length && !errorClosed}
             {#key shown}
