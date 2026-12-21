@@ -19,6 +19,7 @@
     "carbon-components-svelte": "^0.114.11",
     "carbon-icons-svelte": "^13",
     "chart.js": "^4",
+    "harper.js": "3.2.0",
     "katex": "^0.19.1",
     "markdown-it": "^15.0.3",
     "monaco-editor": "^0.58.0",

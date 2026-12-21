@@ -18,6 +18,8 @@
   import ArrowLeft from 'carbon-icons-svelte/lib/ArrowLeft.svelte';
   import ArrowsHorizontal from 'carbon-icons-svelte/lib/ArrowsHorizontal.svelte';
   import Settings from 'carbon-icons-svelte/lib/Settings.svelte';
+  import SpellCheck from 'carbon-icons-svelte/lib/SpellCheck.svelte';
+  import TrashCan from 'carbon-icons-svelte/lib/TrashCan.svelte';
   import Renew from 'carbon-icons-svelte/lib/Renew.svelte';
   import Download from 'carbon-icons-svelte/lib/Download.svelte';
   import Reset from 'carbon-icons-svelte/lib/Reset.svelte';
@@ -37,6 +39,7 @@
   import { HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
   import * as Y from 'yjs';
   import Editor from './Editor.svelte';
+  import { spellLanguages, spellLocale, type SpellLocale } from '../lib/spell';
   import FileTree from './FileTree.svelte';
   import FilePreview from './FilePreview.svelte';
   import QuickOpen from './QuickOpen.svelte';
@@ -662,10 +665,23 @@
 
   // The files and the open one (remembered per project)
   let files: Y.Map<unknown> | undefined;
+  let dictionary: Y.Map<unknown> | undefined; // the project's own words for the spell checker (word -> true)
+  // The language it checks, one per project: `language` in the Y.Map "spelling", so everyone sees the same underlines
+  let spelling: Y.Map<unknown> | undefined;
+  let spellLanguage: SpellLocale = spellLocale(undefined);
+  let dictionaryWords: string[] = []; // the same words, sorted, for the list where they can be removed
+  let dictionaryOpen = false;
   let changes = 0; // bumped on every change to the map, so the lines below re-run
   let current = '';
   $: if (synced && project && !files) {
     files = provider.document.getMap('files');
+    const own = (dictionary = provider.document.getMap('dictionary'));
+    const readWords = () => (dictionaryWords = [...own.keys()].sort((a, b) => a.localeCompare(b)));
+    own.observe(readWords);
+    readWords();
+    const shared = (spelling = provider.document.getMap('spelling'));
+    shared.observe(() => (spellLanguage = spellLocale(shared.get('language'))));
+    spellLanguage = spellLocale(shared.get('language'));
     files.observe(() => changes++);
     const last = localStorage.getItem(`typewrit-open:${id}`);
     current = last && files.has(last) ? last : (project.mainFile ?? [...files.keys()].sort()[0] ?? '');
@@ -801,6 +817,24 @@
     settingsOpen = true;
   }
 
+  // Spelling has its own button in the bar, showing the language, so people can see that it exists
+  let spellButton: HTMLButtonElement | null = null;
+  let spellOpen = false;
+  let spellX = 0;
+  let spellY = 0;
+  let barWidth = 0; // a narrow bar keeps only the icon
+  $: spellLabel = $editorSettings.spellcheck ? (spellLanguages.find((l) => l.id === spellLanguage)?.label ?? '') : 'Spelling off';
+  function openSpelling() {
+    const r = spellButton!.getBoundingClientRect();
+    spellX = r.right - 208;
+    spellY = r.bottom;
+    spellOpen = true;
+  }
+  function pickLanguage(language: SpellLocale) {
+    spelling?.set('language', language);
+    $editorSettings.spellcheck = true; // choosing a language means you want it checked
+  }
+
   let quickOpen = false;
   $: paths = files && changes >= 0 ? [...files.keys()] : [];
   async function goToFile(path: string) {
@@ -887,6 +921,23 @@
   {/if}
 {/if}
 
+<Modal passiveModal hasScrollingContent size="xs" modalHeading="Project dictionary" bind:open={dictionaryOpen}>
+  {#if dictionaryWords.length}
+    <p class="dictionary-note">Words that aren't marked as misspelled, for everyone in this project.</p>
+    <ul class="dictionary">
+      {#each dictionaryWords as word (word)}
+        <li>
+          <span>{word}</span>
+          <Button kind="ghost" size="small" iconOnly icon={TrashCan} tooltipPosition="left" iconDescription="Remove “{word}”"
+            disabled={viewOnly} on:click={() => dictionary?.delete(word)} />
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="dictionary-note">No words yet. Right-click an underlined word to add it.</p>
+  {/if}
+</Modal>
+
 {#if notFound}
   <div class="missing">
     <InlineNotification kind="info" lowContrast hideCloseButton title="Not found" subtitle="This project doesn't exist, or it isn't shared with you." />
@@ -895,7 +946,7 @@
 {:else}
 {#snippet editorPane()}
   <section class="pane editor-pane">
-    <div class="pane-bar">
+    <div class="pane-bar" bind:clientWidth={barWidth}>
       <span class="label file" title={current}>{current}</span>
       {#if text && files && kit && !viewOnly}
         <span class="sep"></span>
@@ -914,6 +965,25 @@
           <ContextMenuOption labelText="Add comment" icon={AddComment} on:click={startComment} />
           <ContextMenuOption labelText="Resolved comments ({resolvedList.length})" icon={CheckmarkOutline} disabled={!resolvedList.length}
             on:click={() => (resolvedOpen = true)} />
+        </ContextMenu>
+      {/if}
+      {#if text && files && kit && !viewOnly && !guest}
+        <button type="button" class="spell" class:compact={barWidth < 640} bind:this={spellButton} aria-haspopup="menu" aria-expanded={spellOpen}
+          aria-label="Spelling and grammar: {spellLabel}" title="Spelling and grammar: {spellLabel}" on:click={openSpelling}>
+          <SpellCheck />{#if barWidth >= 640}<span>{spellLabel}</span>{/if}
+        </button>
+        <ContextMenu target={spellButton} bind:open={spellOpen} bind:x={spellX} bind:y={spellY}>
+          <ContextMenuOption labelText="Spelling and grammar" selectable bind:selected={$editorSettings.spellcheck} />
+          <ContextMenuDivider />
+          <ContextMenuRadioGroup labelText="Spelling language" selectedId={spellLanguage}>
+            {#each spellLanguages as l}
+              <ContextMenuOption id={l.id} labelText={l.label} on:click={() => pickLanguage(l.id)} />
+            {/each}
+          </ContextMenuRadioGroup>
+          <ContextMenuDivider />
+          <!-- Cancels the key press that chose it, or Enter would go on to press the dialog's close button -->
+          <ContextMenuOption labelText="Project dictionary ({dictionaryWords.length})"
+            on:click={(e) => { (e.detail instanceof Event ? e.detail : undefined)?.preventDefault(); dictionaryOpen = true; }} />
         </ContextMenu>
       {/if}
       <Button kind="ghost" size="field" iconOnly icon={ArrowsHorizontal} tooltipPosition="bottom"
@@ -943,10 +1013,10 @@
       {#if text && files}
         <div class="edrow" bind:clientWidth={rowWidth}>
           <div class="edcol">
-            <Editor bind:this={editor} {files} {text} path={current} mainFile={project?.mainFile ?? ''} awareness={provider.awareness ?? undefined} {theme} errors={fileErrors}
+            <Editor bind:this={editor} {files} {dictionary} spellcheck={$editorSettings.spellcheck && !guest} {spellLanguage} {text} path={current} mainFile={project?.mainFile ?? ''} awareness={provider.awareness ?? undefined} {theme} errors={fileErrors}
               readOnly={viewOnly} onscroll={(l) => (editorTop = l)} oncursor={(l) => (cursorLine = l)}
               comments={shownComments} activeComment={selectedComment} onmarks={(m, lost) => { marks = m; if (lost.join() !== lostComments.join()) lostComments = lost; }} onpick={(id) => (selectedComment = id)}
-              oncomment={startComment} />
+              oncomment={commentsProvider ? startComment : undefined} />
           </div>
           {#if marginItems.length}
             <CommentMargin items={marginItems} {marks} selected={selectedComment} dark={theme === 'g100'} me={user.id} isOwner={project?.role === 'owner'} {narrow} lost={lostComments}
@@ -1158,6 +1228,16 @@
   }
   .pct:hover { background: var(--cds-layer-hover-01); color: var(--cds-text-primary); }
   .pct:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+  .spell {
+    all: unset; flex: none; cursor: pointer; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 10px;
+    font-size: 12px; white-space: nowrap; color: var(--cds-text-secondary);
+  }
+  .spell.compact { padding: 0 12px; }
+  .dictionary-note { margin-bottom: 12px; color: var(--cds-text-secondary); }
+  .dictionary li { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--cds-ui-03); }
+  .dictionary span { min-width: 0; overflow-wrap: anywhere; }
+  .spell:hover { background: var(--cds-layer-hover-01); color: var(--cds-text-primary); }
+  .spell:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 
   /* Compile status: a card at the top of the PDF with a bar of the status colour; the log opens below */
   .status {

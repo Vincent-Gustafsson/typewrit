@@ -1,6 +1,7 @@
 <script lang="ts">
   // One Monaco model per file, each bound to its Y.Text, so undo, cursor and scroll stay per file
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, flushSync } from 'svelte';
+  import { ContextMenu, ContextMenuOption, ContextMenuDivider } from 'carbon-components-svelte';
   import * as monaco from 'monaco-editor';
   import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
   import { MonacoBinding } from 'y-monaco';
@@ -17,14 +18,19 @@
   import { registerPathCompletion } from '../lib/typst-completion';
   import type { LatexError } from '../lib/latex-log';
   import { placeOf, DRAFT, type CommentItem } from '../lib/comments';
+  import { proseOf } from '../lib/spell-mask';
+  import { Spell, type SpellLocale } from '../lib/spell';
+  import { showSpelling, clearSpelling, spellingAt, applySuggestion, suggestionLabel, ignoreKey, shorten, type SpellHit } from '../lib/spell-monaco';
 
-  let { files, text, path, mainFile, awareness, theme, errors = [], readOnly = false, onscroll, oncursor, comments = [], activeComment, onmarks, onpick, oncomment }: {
-    files: Y.Map<unknown>; text: Y.Text; path: string; mainFile: string; awareness?: Awareness; theme: string; errors?: LatexError[];
+  let { files, dictionary, spellcheck = false, spellLanguage = 'en-US', text, path, mainFile, awareness, theme, errors = [], readOnly = false, onscroll, oncursor, comments = [], activeComment, onmarks, onpick, oncomment }: {
+    files: Y.Map<unknown>; text: Y.Text; path: string;
+    dictionary?: Y.Map<unknown>; // the project's own words (word -> true), shared by everyone in it
+    spellcheck?: boolean; spellLanguage?: SpellLocale; mainFile: string; awareness?: Awareness; theme: string; errors?: LatexError[];
     readOnly?: boolean;
     comments?: CommentItem[]; activeComment?: string; // the comments of every file (and the draft); this shows the ones in the open file
     onmarks?: (tops: Record<string, number>, lost: string[]) => void; // where each one's text is on screen (px from the top of the editor)
     onpick?: (id: string | undefined) => void; // a click on commented text (undefined: a click elsewhere)
-    oncomment?: () => void; // Ctrl+Alt+M or "Comment" in the right-click menu
+    oncomment?: () => void; // Ctrl+Alt+M or "Comment" in the right-click menu (none: no such item, as in the demo)
     oncursor?: (line: number) => void; // the cursor's line (the outline marks its section)
     onscroll?: (line: number) => void; // the line at the top, with a fraction (Markdown's preview follows it)
   } = $props();
@@ -42,6 +48,84 @@
 
   let el: HTMLDivElement;
   let editor = $state.raw<monaco.editor.IStandaloneCodeEditor>();
+
+  // Spelling and grammar (English, Harper in a worker, started on the first check): the open file's prose, 0.6 s after the last change
+  let spell: Spell | undefined;
+  let spellTimer: ReturnType<typeof setTimeout> | undefined;
+  let words = $state<string[]>([]); // the project's dictionary
+  const MAX_WORDS = 2000;
+  const ignored = new Set<string>(); // "Ignore for now": until the page is reloaded
+  function checkSpelling(delay = 600) {
+    clearTimeout(spellTimer);
+    spellTimer = setTimeout(async () => {
+      const model = editor?.getModel();
+      if (!model) return;
+      // Not in a read-only editor: Monaco draws no validation underlines there, and a viewer can't apply a fix anyway
+      const prose = spellcheck && !readOnly ? proseOf(languageOf(path), model.getValue()) : undefined;
+      if (!prose) return clearSpelling(model);
+      const version = model.getVersionId();
+      const lints = await (spell ??= new Spell()).check(prose.text, prose.language, [...words], spellLanguage); // a plain array: $state's proxy can't be posted to a worker
+      // Typed since? Then another check is already on its way
+      if (lints && !readOnly && !model.isDisposed() && model.getVersionId() === version) showSpelling(model, lints, ignored);
+    }, delay);
+  }
+  function addWord(word: string) {
+    word = String(word).trim();
+    if (!dictionary || readOnly || !/^[^\s]{1,64}$/.test(word) || dictionary.size >= MAX_WORDS) return;
+    dictionary.set(word, true);
+  }
+
+  // The editor's own right-click menu (Monaco's would be a developer's: "Change All Occurrences", "Command Palette"). With a
+  // misspelled word under the pointer it starts with the fixes. Also opened by the menu key, Shift+F10 and Ctrl+.
+  type Item = { label?: string; shortcut?: string; disabled?: boolean; run?: () => void; divider?: boolean };
+  let anchor = $state<HTMLDivElement>(); // what Carbon's menu hangs on: without a target it would open on every right-click on the page
+  let menu = $state.raw<Item[]>([]);
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const shortcutText = (k: string) => (mac ? k.replace('Ctrl+', '⌘').replace('Alt+', '⌥') : k);
+
+  function menuFor(position: monaco.Position | null | undefined): Item[] {
+    const ed = editor;
+    const model = ed?.getModel();
+    if (!ed || !model) return [];
+    const items: Item[] = [];
+    const hit: SpellHit | undefined = position ? spellingAt(model, position) : undefined;
+    if (hit) {
+      for (const s of hit.lint.suggestions) {
+        const label = suggestionLabel(s, hit.word);
+        if (label) items.push({ label, run: () => applySuggestion(ed, hit, s) });
+      }
+      if ((hit.lint.kind === 'Spelling' || hit.lint.kind === 'Typo') && dictionary && /^[^\s]{1,64}$/.test(hit.word) && dictionary.size < MAX_WORDS)
+        items.push({ label: `Add “${shorten(hit.word)}” to dictionary`, run: () => addWord(hit.word) });
+      items.push({ label: 'Ignore for now', run: () => { ignored.add(ignoreKey(hit.lint, hit.word)); checkSpelling(0); } });
+      items.push({ divider: true });
+    }
+    const clipboard = (id: string) => () => ed.trigger('menu', id, null);
+    items.push(
+      { label: 'Cut', shortcut: shortcutText('Ctrl+X'), disabled: readOnly, run: clipboard('editor.action.clipboardCutAction') },
+      { label: 'Copy', shortcut: shortcutText('Ctrl+C'), run: clipboard('editor.action.clipboardCopyAction') },
+      { label: 'Paste', shortcut: shortcutText('Ctrl+V'), disabled: readOnly, run: clipboard('editor.action.clipboardPasteAction') },
+    );
+    if (oncomment) items.push({ divider: true }, { label: 'Comment', shortcut: shortcutText('Ctrl+Alt+M'), run: () => oncomment?.() });
+    return items;
+  }
+
+  // Carbon places the menu itself (and keeps it on screen) when it gets a contextmenu event on its target, so send it one
+  function openMenu(x: number, y: number, position: monaco.Position | null | undefined, keyboard = false) {
+    if (!anchor) return;
+    menu = menuFor(position);
+    flushSync(); // the items must be in the page before Carbon measures the menu
+    anchor.dispatchEvent(new MouseEvent('contextmenu', { clientX: x, clientY: y, button: keyboard ? 0 : 2, buttons: 0, cancelable: true }));
+  }
+  // At the cursor, for the keyboard
+  function openMenuAtCursor() {
+    const ed = editor;
+    if (!ed) return;
+    const at = ed.getPosition();
+    const box = at && ed.getScrolledVisiblePosition(at);
+    if (!at || !box) return;
+    const r = ed.getDomNode()!.getBoundingClientRect();
+    openMenu(r.left + box.left, r.top + box.top + box.height, at, true);
+  }
 
   // Where someone else's cursor is (y-monaco keeps it in their awareness as a Yjs relative position)
   type Remote = { user?: { id: string }; file?: string; selection?: { head?: Y.RelativePosition } };
@@ -280,6 +364,7 @@
     for (const [t, o] of open) {
       if (live.has(t) || t === shown) continue;
       o.binding.destroy();
+      clearSpelling(o.model);
       o.model.dispose();
       open.delete(t);
     }
@@ -289,6 +374,12 @@
     const ed = monaco.editor.create(el, {
       model: null,
       automaticLayout: true,
+      // Hover, suggest and quick-fix boxes are drawn above everything instead of being cut off at the pane's edge (the preview is next to it)
+      fixedOverflowWidgets: true,
+      // With the option above, Monaco puts the right-click menu in a shadow root beside the editor, where the theme's colours don't reach (text on no background)
+      useShadowDOM: false,
+      // Our own menu instead (openMenu): Monaco's is a developer's
+      contextmenu: false,
       fontFamily: "'IBM Plex Mono', ui-monospace, monospace",
       ...settingsOptions($editorSettings),
       scrollBeyondLastLine: false,
@@ -320,6 +411,7 @@
     ed.onDidScrollChange(reportMarks);
     ed.onDidContentSizeChange(reportMarks);
     ed.onDidChangeModelContent(reportMarks);
+    ed.onDidChangeModelContent(() => checkSpelling());
     ed.onDidChangeModel(() => showComments());
     ed.onMouseDown((e) => {
       const at = e.target.type === monaco.editor.MouseTargetType.CONTENT_TEXT ? e.target.position : null;
@@ -328,8 +420,31 @@
     });
     ed.addAction({
       id: 'typewrit.comment', label: 'Comment', keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.KeyM],
-      contextMenuGroupId: '9_cutcopypaste', contextMenuOrder: 5,
       run: () => oncomment?.(),
+    });
+    // Right-click: our menu, at the pointer, with the cursor moved there first like Monaco's did (unless it is inside the selection).
+    // The find box and the like keep the browser's own menu.
+    ed.onContextMenu((e) => {
+      const types = monaco.editor.MouseTargetType;
+      if (e.target.type === types.OVERLAY_WIDGET || e.target.type === types.CONTENT_WIDGET) return;
+      e.event.preventDefault();
+      ed.focus();
+      const at = e.target.position;
+      if (at && !ed.getSelection()?.containsPosition(at)) ed.setPosition(at);
+      openMenu(e.event.browserEvent.clientX, e.event.browserEvent.clientY, at ?? ed.getPosition());
+    });
+    // The keyboard: the menu key and Shift+F10 open the whole menu at the cursor; Ctrl+. only where something is underlined
+    ed.addAction({
+      id: 'typewrit.menu', label: 'Show menu', keybindings: [monaco.KeyCode.ContextMenu, monaco.KeyMod.Shift | monaco.KeyCode.F10],
+      run: () => openMenuAtCursor(),
+    });
+    ed.addAction({
+      id: 'typewrit.suggestions', label: 'Spelling suggestions', keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Period],
+      run: () => {
+        const model = ed.getModel();
+        const at = ed.getPosition();
+        if (model && at && spellingAt(model, at)) openMenuAtCursor();
+      },
     });
     ed.onDidScrollChange(() => {
       const first = ed.getVisibleRanges()[0];
@@ -342,6 +457,8 @@
     files.observe(forgetGone);
     document.fonts.load("13.5px 'IBM Plex Mono'").then(() => monaco.editor.remeasureFonts());
     return () => {
+      clearTimeout(spellTimer);
+      spell?.destroy();
       setCompletionFiles(undefined);
       files.unobserve(forgetGone);
       for (const o of open.values()) {
@@ -390,14 +507,52 @@
   });
   $effect(() => { editor?.updateOptions({ readOnly, readOnlyMessage: { value: 'You can view this project, not edit it.' } }); });
 
+  // Spelling: the dictionary's words, and a check whenever the file, the setting or the words change
+  $effect(() => {
+    const d = dictionary;
+    if (!d) { words = []; return; }
+    const read = () => (words = [...d.keys()].sort());
+    read();
+    d.observe(read);
+    return () => d.unobserve(read);
+  });
+  $effect(() => {
+    void [editor, text, path, spellcheck, spellLanguage, readOnly, words];
+    if (!spellcheck || readOnly) for (const o of open.values()) clearSpelling(o.model); // switched off: every open file loses its underlines
+    checkSpelling();
+  });
+
   // Carbon swaps its CSS variables when the theme attribute changes; read them after that
   $effect(() => { const t = theme; tick().then(() => requestAnimationFrame(() => applyCarbonTheme(t))); });
 </script>
 
 <div class="monaco" bind:this={el}></div>
+<div class="menu-anchor" bind:this={anchor}></div>
+{#if anchor}
+  <!-- The target matters: without one, Carbon's ContextMenu takes over right-click on the whole page -->
+  <ContextMenu target={anchor} aria-label="Editor menu">
+    {#each menu as item}
+      {#if item.divider}
+        <ContextMenuDivider />
+      {:else}
+        <ContextMenuOption labelText={item.label} shortcutText={item.shortcut} disabled={item.disabled}
+          on:click={(e) => {
+            // Carbon passes the key press or click that chose the item as `detail`. Cancel its default first: with the focus about to
+            // move into the editor, an Enter or Space would otherwise be typed there as well (Carbon only does this while still open).
+            (e.detail as Event | null)?.preventDefault?.();
+            editor?.focus();
+            item.run?.();
+          }} />
+      {/if}
+    {/each}
+  </ContextMenu>
+{/if}
 
 <style>
   .monaco { position: absolute; inset: 0; }
+  .menu-anchor { position: absolute; width: 0; height: 0; pointer-events: none; }
+  /* Monaco's hover footer ("View Problem (Alt+F8)", "Quick Fix…") is a developer's; the fixes are in the editor's menu (right-click) */
+  :global(.monaco-hover .hover-row.status-bar) { display: none; }
   /* A real text underline runs on unbroken across the syntax colours (a border breaks at every token) */
   :global(.comment-hl) {
     background: color-mix(in srgb, #4589ff 18%, transparent); cursor: pointer;
