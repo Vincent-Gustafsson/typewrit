@@ -73,6 +73,7 @@ services:
     develop:
       watch:
         - { action: sync, path: ./web/src, target: /app/src }
+        - { action: sync, path: ./web/static, target: /app/static }
         - { action: rebuild, path: ./web/package.json }
         - { action: rebuild, path: ./web/vite.config.ts }
         - { action: rebuild, path: ./web/index.html }

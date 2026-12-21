@@ -8,6 +8,7 @@
     "check": "svelte-kit sync && svelte-check --threshold error"
   },
   "dependencies": {
+    "@farscrl/hunspell-wasm": "1.0.1",
     "@fontsource/ibm-plex-mono": "^5",
     "@fontsource/ibm-plex-sans": "^5",
     "@hocuspocus/provider": "^4.10.0",
@@ -19,6 +20,7 @@
     "carbon-components-svelte": "^0.114.11",
     "carbon-icons-svelte": "^13",
     "chart.js": "^4",
+    "dictionary-sv": "4.0.0",
     "harper.js": "3.2.0",
     "katex": "^0.19.1",
     "markdown-it": "^15.0.3",

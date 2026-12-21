@@ -2,7 +2,7 @@
 // (Editor.svelte: right-click, the menu key, Ctrl+.). There is no code action provider on purpose: that would bring Monaco's own
 // quick-fix widget and lightbulb, which look nothing like the rest of the app.
 import * as monaco from 'monaco-editor';
-import type { SpellLint } from './spell';
+import type { SpellLint, SpellSuggestion } from './spell';
 
 const OWNER = 'spelling';
 // What is underlined in a model. Each range is also a decoration (invisible), because those move as people type and
@@ -60,10 +60,10 @@ export function spellingAt(model: monaco.editor.ITextModel, position: monaco.Pos
   }
 }
 
-export const suggestionLabel = (s: SpellLint['suggestions'][number], word: string) =>
+export const suggestionLabel = (s: SpellSuggestion, word: string) =>
   s.kind === 'remove' ? `Remove “${shorten(word)}”` : s.kind === 'insert' ? `Insert “${shorten(s.text)}”` : shorten(s.text);
 
-export function applySuggestion(editor: monaco.editor.IStandaloneCodeEditor, hit: SpellHit, s: SpellLint['suggestions'][number]) {
+export function applySuggestion(editor: monaco.editor.IStandaloneCodeEditor, hit: SpellHit, s: SpellSuggestion) {
   const range = s.kind === 'insert' ? monaco.Range.fromPositions(hit.range.getEndPosition()) : hit.range;
   editor.pushUndoStop();
   editor.executeEdits('spelling', [{ range, text: s.kind === 'remove' ? '' : s.text }]);

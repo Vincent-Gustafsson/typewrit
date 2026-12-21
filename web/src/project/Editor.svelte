@@ -22,7 +22,7 @@
   import { Spell, type SpellLocale } from '../lib/spell';
   import { showSpelling, clearSpelling, spellingAt, applySuggestion, suggestionLabel, ignoreKey, shorten, type SpellHit } from '../lib/spell-monaco';
 
-  let { files, dictionary, spellcheck = false, spellLanguage = 'en-US', text, path, mainFile, awareness, theme, errors = [], readOnly = false, onscroll, oncursor, comments = [], activeComment, onmarks, onpick, oncomment }: {
+  let { files, dictionary, spellcheck = false, spellLanguage = 'en-US', text, path, mainFile, awareness, theme, errors = [], readOnly = false, onscroll, oncursor, comments = [], activeComment, onmarks, onpick, oncomment, onspellloading }: {
     files: Y.Map<unknown>; text: Y.Text; path: string;
     dictionary?: Y.Map<unknown>; // the project's own words (word -> true), shared by everyone in it
     spellcheck?: boolean; spellLanguage?: SpellLocale; mainFile: string; awareness?: Awareness; theme: string; errors?: LatexError[];
@@ -33,6 +33,7 @@
     oncomment?: () => void; // Ctrl+Alt+M or "Comment" in the right-click menu (none: no such item, as in the demo)
     oncursor?: (line: number) => void; // the cursor's line (the outline marks its section)
     onscroll?: (line: number) => void; // the line at the top, with a fraction (Markdown's preview follows it)
+    onspellloading?: (loading: boolean) => void; // the spell checker is being downloaded
   } = $props();
 
   const kitOf = (p: string) => {
@@ -49,7 +50,7 @@
   let el: HTMLDivElement;
   let editor = $state.raw<monaco.editor.IStandaloneCodeEditor>();
 
-  // Spelling and grammar (English, Harper in a worker, started on the first check): the open file's prose, 0.6 s after the last change
+  // Spelling (and, in English, grammar), checked in a worker started on the first check: the open file's prose, 0.6 s after the last change
   let spell: Spell | undefined;
   let spellTimer: ReturnType<typeof setTimeout> | undefined;
   let words = $state<string[]>([]); // the project's dictionary
@@ -61,10 +62,10 @@
       const model = editor?.getModel();
       if (!model) return;
       // Not in a read-only editor: Monaco draws no validation underlines there, and a viewer can't apply a fix anyway
-      const prose = spellcheck && !readOnly ? proseOf(languageOf(path), model.getValue()) : undefined;
+      const prose = spellcheck && !readOnly ? proseOf(languageOf(path), model.getValue(), spellLanguage) : undefined;
       if (!prose) return clearSpelling(model);
       const version = model.getVersionId();
-      const lints = await (spell ??= new Spell()).check(prose.text, prose.language, [...words], spellLanguage); // a plain array: $state's proxy can't be posted to a worker
+      const lints = await (spell ??= new Spell((loading) => onspellloading?.(loading))).check(prose.text, prose.language, [...words], spellLanguage); // a plain array: $state's proxy can't be posted to a worker
       // Typed since? Then another check is already on its way
       if (lints && !readOnly && !model.isDisposed() && model.getVersionId() === version) showSpelling(model, lints, ignored);
     }, delay);
@@ -90,7 +91,7 @@
     const items: Item[] = [];
     const hit: SpellHit | undefined = position ? spellingAt(model, position) : undefined;
     if (hit) {
-      for (const s of hit.lint.suggestions) {
+      for (const s of hit.lint.suggestions ?? []) {
         const label = suggestionLabel(s, hit.word);
         if (label) items.push({ label, run: () => applySuggestion(ed, hit, s) });
       }
@@ -110,8 +111,12 @@
   }
 
   // Carbon places the menu itself (and keeps it on screen) when it gets a contextmenu event on its target, so send it one
-  function openMenu(x: number, y: number, position: monaco.Position | null | undefined, keyboard = false) {
-    if (!anchor) return;
+  async function openMenu(x: number, y: number, position: monaco.Position | null | undefined, keyboard = false) {
+    // Swedish corrections are made only when asked for (some tens of milliseconds): fetch them before the menu opens
+    const model = editor?.getModel();
+    const hit = model && position ? spellingAt(model, position) : undefined;
+    if (hit && !hit.lint.suggestions) hit.lint.suggestions = await spell?.suggest(hit.word);
+    if (!anchor || editor?.getModel() !== model) return;
     menu = menuFor(position);
     flushSync(); // the items must be in the page before Carbon measures the menu
     anchor.dispatchEvent(new MouseEvent('contextmenu', { clientX: x, clientY: y, button: keyboard ? 0 : 2, buttons: 0, cancelable: true }));

@@ -9,7 +9,7 @@ import type { SpellRequest, SpellResult, SpellLint } from './spell';
 const SHOWN = new Set(['Spelling', 'Typo', 'Repetition', 'Grammar', 'Agreement']);
 // harper.js's SuggestionKind: Replace, Remove, InsertAfter
 const SUGGESTION = ['replace', 'remove', 'insert'] as const;
-const DIALECT = { 'en-US': Dialect.American, 'en-GB': Dialect.British };
+const DIALECT = { 'en-US': Dialect.American, 'en-GB': Dialect.British, sv: Dialect.American }; // Swedish never comes here
 
 let linter: Promise<LocalLinter> | undefined;
 let words = '';
@@ -37,6 +37,7 @@ function utf16Offsets(text: string) {
 }
 
 onmessage = async ({ data }: MessageEvent<SpellRequest>) => {
+  if ('suggest' in data) return; // Harper's lints carry their suggestions
   const reply = (r: Omit<SpellResult, 'seq'>) => postMessage({ seq: data.seq, ...r } satisfies SpellResult);
   try {
     const l = await start();

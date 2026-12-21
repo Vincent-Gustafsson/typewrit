@@ -40,6 +40,7 @@
   import * as Y from 'yjs';
   import Editor from './Editor.svelte';
   import { spellLanguages, spellLocale, type SpellLocale } from '../lib/spell';
+  import { documentLocale } from '../lib/spell-mask';
   import FileTree from './FileTree.svelte';
   import FilePreview from './FilePreview.svelte';
   import QuickOpen from './QuickOpen.svelte';
@@ -666,9 +667,24 @@
   // The files and the open one (remembered per project)
   let files: Y.Map<unknown> | undefined;
   let dictionary: Y.Map<unknown> | undefined; // the project's own words for the spell checker (word -> true)
-  // The language it checks, one per project: `language` in the Y.Map "spelling", so everyone sees the same underlines
+  // The language it checks, one per project, so everyone sees the same underlines: what someone picked (`language` in the
+  // Y.Map "spelling"), else what the main file says it is written in (babel, Typst's lang), else US English
   let spelling: Y.Map<unknown> | undefined;
-  let spellLanguage: SpellLocale = spellLocale(undefined);
+  let chosenLanguage: SpellLocale | undefined;
+  let documentLanguage: SpellLocale | undefined;
+  $: spellLanguage = chosenLanguage ?? documentLanguage ?? spellLanguages[0].id;
+  $: mainPath = project?.mainFile ?? 'main.md';
+  $: watchMain(files && changes >= 0 ? files.get(mainPath) : undefined);
+  let watched: Y.Text | undefined;
+  const guessLanguage = () => (documentLanguage = watched && documentLocale(languageOf(mainPath), watched.toString()));
+  function watchMain(main: unknown) {
+    const next = main instanceof Y.Text ? main : undefined;
+    if (next === watched) return;
+    watched?.unobserve(guessLanguage);
+    watched = next;
+    watched?.observe(guessLanguage);
+    guessLanguage();
+  }
   let dictionaryWords: string[] = []; // the same words, sorted, for the list where they can be removed
   let dictionaryOpen = false;
   let changes = 0; // bumped on every change to the map, so the lines below re-run
@@ -680,8 +696,8 @@
     own.observe(readWords);
     readWords();
     const shared = (spelling = provider.document.getMap('spelling'));
-    shared.observe(() => (spellLanguage = spellLocale(shared.get('language'))));
-    spellLanguage = spellLocale(shared.get('language'));
+    shared.observe(() => (chosenLanguage = spellLocale(shared.get('language'))));
+    chosenLanguage = spellLocale(shared.get('language'));
     files.observe(() => changes++);
     const last = localStorage.getItem(`typewrit-open:${id}`);
     current = last && files.has(last) ? last : (project.mainFile ?? [...files.keys()].sort()[0] ?? '');
@@ -823,12 +839,24 @@
   let spellX = 0;
   let spellY = 0;
   let barWidth = 0; // a narrow bar keeps only the icon
+  let spellLoading = false;
+  $: spellBusy = spellLoading && $editorSettings.spellcheck;
   $: spellLabel = $editorSettings.spellcheck ? (spellLanguages.find((l) => l.id === spellLanguage)?.label ?? '') : 'Spelling off';
   function openSpelling() {
     const r = spellButton!.getBoundingClientRect();
     spellX = r.right - 208;
     spellY = r.bottom;
     spellOpen = true;
+  }
+  // The focused button goes with its word: move on to the next one, or Escape would no longer reach the dialog
+  let dictionaryList: HTMLUListElement | undefined;
+  async function removeWord(word: string) {
+    const at = dictionaryWords.indexOf(word);
+    const dialog = dictionaryList?.closest('[role=dialog]');
+    dictionary?.delete(word);
+    await tick();
+    const buttons = dictionaryList?.querySelectorAll('button');
+    (buttons?.[Math.min(at, buttons.length - 1)] ?? dialog?.querySelector<HTMLButtonElement>('.bx--modal-close'))?.focus();
   }
   function pickLanguage(language: SpellLocale) {
     spelling?.set('language', language);
@@ -924,12 +952,12 @@
 <Modal passiveModal hasScrollingContent size="xs" modalHeading="Project dictionary" bind:open={dictionaryOpen}>
   {#if dictionaryWords.length}
     <p class="dictionary-note">Words that aren't marked as misspelled, for everyone in this project.</p>
-    <ul class="dictionary">
+    <ul class="dictionary" bind:this={dictionaryList}>
       {#each dictionaryWords as word (word)}
         <li>
           <span>{word}</span>
           <Button kind="ghost" size="small" iconOnly icon={TrashCan} tooltipPosition="left" iconDescription="Remove “{word}”"
-            disabled={viewOnly} on:click={() => dictionary?.delete(word)} />
+            disabled={viewOnly} on:click={() => removeWord(word)} />
         </li>
       {/each}
     </ul>
@@ -969,15 +997,15 @@
       {/if}
       {#if text && files && kit && !viewOnly && !guest}
         <button type="button" class="spell" class:compact={barWidth < 640} bind:this={spellButton} aria-haspopup="menu" aria-expanded={spellOpen}
-          aria-label="Spelling and grammar: {spellLabel}" title="Spelling and grammar: {spellLabel}" on:click={openSpelling}>
-          <SpellCheck />{#if barWidth >= 640}<span>{spellLabel}</span>{/if}
+          aria-label="Spelling and grammar: {spellLabel}{spellBusy ? ', loading' : ''}" title={spellBusy ? 'Loading spell checking…' : `Spelling and grammar: ${spellLabel}`} on:click={openSpelling}>
+          {#if spellBusy}<span class="spell-busy"><InlineLoading /></span>{:else}<SpellCheck />{/if}{#if barWidth >= 640}<span>{spellLabel}</span>{/if}
         </button>
         <ContextMenu target={spellButton} bind:open={spellOpen} bind:x={spellX} bind:y={spellY}>
           <ContextMenuOption labelText="Spelling and grammar" selectable bind:selected={$editorSettings.spellcheck} />
           <ContextMenuDivider />
           <ContextMenuRadioGroup labelText="Spelling language" selectedId={spellLanguage}>
             {#each spellLanguages as l}
-              <ContextMenuOption id={l.id} labelText={l.label} on:click={() => pickLanguage(l.id)} />
+              <ContextMenuOption id={l.id} labelText={l.menu} on:click={() => pickLanguage(l.id)} />
             {/each}
           </ContextMenuRadioGroup>
           <ContextMenuDivider />
@@ -1016,7 +1044,7 @@
             <Editor bind:this={editor} {files} {dictionary} spellcheck={$editorSettings.spellcheck && !guest} {spellLanguage} {text} path={current} mainFile={project?.mainFile ?? ''} awareness={provider.awareness ?? undefined} {theme} errors={fileErrors}
               readOnly={viewOnly} onscroll={(l) => (editorTop = l)} oncursor={(l) => (cursorLine = l)}
               comments={shownComments} activeComment={selectedComment} onmarks={(m, lost) => { marks = m; if (lost.join() !== lostComments.join()) lostComments = lost; }} onpick={(id) => (selectedComment = id)}
-              oncomment={commentsProvider ? startComment : undefined} />
+              oncomment={commentsProvider ? startComment : undefined} onspellloading={(l) => (spellLoading = l)} />
           </div>
           {#if marginItems.length}
             <CommentMargin items={marginItems} {marks} selected={selectedComment} dark={theme === 'g100'} me={user.id} isOwner={project?.role === 'owner'} {narrow} lost={lostComments}
@@ -1233,6 +1261,10 @@
     font-size: 12px; white-space: nowrap; color: var(--cds-text-secondary);
   }
   .spell.compact { padding: 0 12px; }
+  /* Carbon's inline spinner, in the icon's place and size */
+  .spell-busy { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
+  .spell-busy :global(.bx--inline-loading) { width: auto; min-height: 0; }
+  .spell-busy :global(.bx--inline-loading__animation) { margin: 0; }
   .dictionary-note { margin-bottom: 12px; color: var(--cds-text-secondary); }
   .dictionary li { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--cds-ui-03); }
   .dictionary span { min-width: 0; overflow-wrap: anywhere; }

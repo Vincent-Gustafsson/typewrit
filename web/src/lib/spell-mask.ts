@@ -1,12 +1,16 @@
 // What the spell checker reads: the prose of one file. Everything that is not prose (LaTeX commands,
 // math, code, labels, citation keys, paths) is replaced by spaces, so every offset in the result is
 // also an offset in the file. Markdown and Typst go to Harper as they are: it has parsers for both.
+// Hunspell (Swedish) only knows words, so for it those two are masked here too.
+import type { SpellLocale } from './spell';
+
 export type SpellLanguage = 'plaintext' | 'markdown' | 'typst';
 export type Prose = { text: string; language: SpellLanguage };
 
-export function proseOf(fileLanguage: string, src: string): Prose | undefined {
-  if (fileLanguage === 'markdown') return { text: src, language: 'markdown' };
-  if (fileLanguage === 'typst') return { text: src, language: 'typst' };
+export function proseOf(fileLanguage: string, src: string, locale: SpellLocale): Prose | undefined {
+  const harper = locale !== 'sv';
+  if (fileLanguage === 'markdown') return harper ? { text: src, language: 'markdown' } : { text: maskMarkdown(src), language: 'plaintext' };
+  if (fileLanguage === 'typst') return harper ? { text: src, language: 'typst' } : { text: maskTypst(src), language: 'plaintext' };
   if (fileLanguage === 'latex') return { text: maskLatex(src), language: 'plaintext' };
 }
 
@@ -110,4 +114,142 @@ export function maskLatex(src: string) {
   }
   // The groups that are left only hold text; ~ is a space
   return out.join('').replace(/[{}~]/g, ' ');
+}
+
+export function maskMarkdown(src: string) {
+  let s = src;
+  for (const re of [
+    /^---\n[\s\S]*?\n---(?=\n|$)/g, // front matter
+    /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, // fenced code
+    /<!--[\s\S]*?-->/g,
+    /\$\$[\s\S]*?\$\$/g,
+    /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, // inline code
+    /(?<![\\$])\$(?=\S)[^$\n]*?(?<=\S)\$(?!\d)/g, // inline math
+    /\]\([^)\n]*\)/g, // link and image targets
+    /^ {0,3}\[[^\]\n]+\]:.*$/gm, // reference definitions
+    /\[\^[^\]\n]*\]/g, // footnote marks
+    /<[^>\n]*>/g,
+    /\b(?:https?:\/\/|www\.)[^\s)]+/g,
+    /\S+@\S+\.\w+/g,
+    /@[\w:-]+/g,
+  ]) s = s.replace(re, blank);
+  return s;
+}
+
+// Typst switches between markup (prose) and code: "#name(…)" is code, and a [content block] inside it is markup again
+export function maskTypst(src: string) {
+  const out = src.split('');
+  const clear = (a: number, b: number) => { for (let k = a; k < b; k++) if (out[k] !== undefined && out[k] !== '\n') out[k] = ' '; };
+  const after = (from: number, what: string) => { const at = src.indexOf(what, from); return at < 0 ? src.length : at + what.length; };
+  const match = (re: RegExp, i: number) => { re.lastIndex = i; return re.exec(src)?.[0]; };
+  const comment = (i: number) => (src.startsWith('//', i) ? (src.indexOf('\n', i) + 1 || src.length + 1) - 1 : src.startsWith('/*', i) ? after(i + 2, '*/') : i);
+
+  function markup(i: number, inBlock: boolean): number {
+    while (i < src.length) {
+      const c = src[i];
+      let end = i;
+      const url = match(/https?:\/\/[^\s\])]+/y, i);
+      if (url) end = i + url.length;
+      else if (comment(i) > i) end = comment(i);
+      else if (c === '`') { const ticks = match(/`+/y, i)!; end = ticks.length === 2 ? i + 2 : after(i + ticks.length, ticks); }
+      else if (c === '$') { end = i + 1; while (end < src.length && src[end] !== '$') end += src[end] === '\\' ? 2 : 1; end++; }
+      else if (c === '\\') end = i + 2;
+      else if (c === '<' || c === '@') end = i + (match(c === '<' ? /<[\p{L}\p{N}_.:-]+>/uy : /@[\p{L}\p{N}_.:-]*[\p{L}\p{N}_]/uy, i)?.length ?? 0);
+      else if (c === '#') { i = code(i); continue; }
+      else if (c === ']' && inBlock) return i;
+      if (end > i) { clear(i, end); i = end; }
+      else i++;
+    }
+    return i;
+  }
+  // A [content block] from its "[": back to markup
+  function block(i: number) {
+    clear(i, i + 1);
+    const end = markup(i + 1, true);
+    clear(end, end + 1);
+    return end + 1;
+  }
+  // A (…) or {…} from its opening bracket: all code, except content blocks inside it
+  function group(i: number): number {
+    const close = src[i] === '(' ? ')' : '}';
+    clear(i, i + 1);
+    for (let k = i + 1; k < src.length; ) {
+      const c = src[k];
+      if (c === close) { clear(k, k + 1); return k + 1; }
+      if (c === '(' || c === '{') k = group(k);
+      else if (c === '[') k = block(k);
+      else {
+        let end = comment(k);
+        if (c === '"') { end = k + 1; while (end < src.length && src[end] !== '"') end += src[end] === '\\' ? 2 : 1; end++; }
+        end = Math.max(end, k + 1);
+        clear(k, end);
+        k = end;
+      }
+    }
+    return src.length;
+  }
+  function code(i: number): number {
+    clear(i, i + 1);
+    let k = i + 1;
+    if (src[k] === '(' || src[k] === '{') return group(k);
+    if (src[k] === '[') return block(k);
+    const name = match(/[\p{L}_][\p{L}\p{N}_.-]*/uy, k);
+    if (!name) return k;
+    clear(k, k + name.length);
+    k += name.length;
+    // A statement runs to the end of its line; "if x > 1 [" up to its block
+    const statement = /^(let|set|show|import|include)$/.test(name);
+    if (statement || /^(if|for|while|context|return)$/.test(name))
+      while (k < src.length && src[k] !== '\n' && (statement || (src[k] !== '[' && src[k] !== '{'))) {
+        if (src[k] === '(' || src[k] === '{') k = group(k);
+        else if (src[k] === '[') k = block(k);
+        else { clear(k, k + 1); k++; }
+      }
+    if (statement) return k;
+    for (;;) {
+      if (src[k] === '(' || src[k] === '{') k = group(k);
+      else if (src[k] === '[') k = block(k);
+      else {
+        const more = match(/\s*else(\s+if\b[^[{\n]*)?\s*(?=[[{])|\.[\p{L}_][\p{L}\p{N}_-]*/uy, k);
+        if (!more) return k;
+        clear(k, k + more.length);
+        k += more.length;
+      }
+    }
+  }
+  markup(0, false);
+  return out.join('');
+}
+
+// What a document says it is written in, used until someone picks a language for the project
+export function documentLocale(fileLanguage: string, src: string): SpellLocale | undefined {
+  const named = (name: string): SpellLocale | undefined =>
+    name === 'swedish' ? 'sv'
+    : /^(british|UKenglish|australian|newzealand)$/.test(name) ? 'en-GB'
+    : /^(english|american|USenglish|canadian)$/.test(name) ? 'en-US'
+    : undefined;
+  const tag = (lang: string, region = '') =>
+    /^sv/i.test(lang) ? 'sv' : /^en/i.test(lang) ? (/gb|uk/i.test(`${lang} ${region}`) ? 'en-GB' : 'en-US') : undefined;
+  const head = src.slice(0, 20_000);
+  if (fileLanguage === 'latex') {
+    const preamble = head.replace(/(^|[^\\])%.*$/gm, '$1').split('\\begin{document}')[0];
+    const poly = /\\set(?:default|main)language(?:\[([^\]]*)\])?\{(\w+)\}/.exec(preamble);
+    if (poly) return (poly[2] === 'english' && /british|uk/i.test(poly[1] ?? '') && 'en-GB') || named(poly[2]);
+    if (!/\{(babel|polyglossia)\}/.test(preamble)) return;
+    const options = [...preamble.matchAll(/\\(?:documentclass|usepackage)\s*\[([^\]]*)\]\s*\{(?:\w+)\}/g)]
+      .flatMap((m) => m[1].split(',').map((o) => o.trim()));
+    const main = options.find((o) => o.startsWith('main='));
+    // babel: without main=, the last language named is the document's
+    return main ? named(main.slice(5).trim()) : options.map(named).filter(Boolean).at(-1);
+  }
+  if (fileLanguage === 'typst') {
+    const set = head.replace(/(^|[^:])\/\/.*$/gm, '$1');
+    const lang = /#set\s+text\s*\([\s\S]{0,200}?\blang:\s*"([a-zA-Z-]+)"/.exec(set);
+    if (lang) return tag(lang[1], /#set\s+text\s*\([\s\S]{0,200}?\bregion:\s*"(\w+)"/.exec(set)?.[1]);
+  }
+  if (fileLanguage === 'markdown') {
+    const front = /^---\n([\s\S]*?)\n---/.exec(head)?.[1];
+    const lang = front && /^lang:\s*["']?([a-zA-Z-]+)/m.exec(front);
+    if (lang) return tag(lang[1]);
+  }
 }
