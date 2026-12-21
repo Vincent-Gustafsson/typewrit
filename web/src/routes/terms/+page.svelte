@@ -60,7 +60,7 @@
   <p>Swedish law applies, without taking away rights you have under mandatory consumer law where you live. If we can't sort something out together, the courts of {legal.country} are responsible, unless mandatory law says otherwise.</p>
 
   <h2>10. Open-source software</h2>
-  <p>typewrit is built on open-source software, among others the Monaco editor, Typst, Harper and Hunspell for spell checking, and a Swedish dictionary by Göran Andersson (LGPL 3.0). Their licences, copyright notices and links to their source code are in <a href="/licenses.txt" rel="external">licenses.txt</a>.</p>
+  <p>typewrit is built on open-source software, among others the Monaco editor, Typst, Harper and Hunspell for spell checking, and word lists for Swedish, French, German and Spanish (LGPL 3.0, MPL 2.0, GPL 3.0 and MPL 1.1). Their licences, copyright notices and links to their source code are in <a href="/licenses.txt" rel="external">licenses.txt</a>.</p>
 
   <h2>11. Questions</h2>
   <p>Write to <a href="mailto:{legal.contactEmail}">{legal.contactEmail}</a>. Writing reports can be fun, and so can talking to us.</p>

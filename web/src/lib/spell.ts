@@ -7,10 +7,10 @@ import type { SpellLanguage } from './spell-mask';
 export const spellLanguages = [
   { id: 'en-US', label: 'English (US)', menu: 'English (US)' },
   { id: 'en-GB', label: 'English (UK)', menu: 'English (UK)' },
-  { id: 'fr', label: 'French', menu: 'French (spelling only)' },
-  { id: 'de', label: 'German', menu: 'German (spelling only)' },
-  { id: 'es', label: 'Spanish', menu: 'Spanish (spelling only)' },
-  { id: 'sv', label: 'Swedish', menu: 'Swedish (spelling only)' },
+  { id: 'fr', label: 'French', menu: 'French' },
+  { id: 'de', label: 'German', menu: 'German' },
+  { id: 'es', label: 'Spanish', menu: 'Spanish' },
+  { id: 'sv', label: 'Swedish', menu: 'Swedish' },
 ] as const;
 export type SpellLocale = (typeof spellLanguages)[number]['id'];
 /** The stored value is shared and editable by anyone in the project: anything unknown counts as not chosen */
