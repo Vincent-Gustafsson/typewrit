@@ -87,7 +87,7 @@
             <tr><th scope="row">Co-authors per project</th><td class="yes"><Checkmark size={20} />No limit</td><td class="paid"><Locked size={16} />1 on Free, 10 on Student</td></tr>
             <tr><th scope="row">Symbol palette</th><td class="yes"><Checkmark size={20} />Yes</td><td class="paid"><Locked size={16} />Student plan</td></tr>
             <tr><th scope="row">Formats</th><td class="yes"><Checkmark size={20} />LaTeX, Typst and Markdown</td><td>LaTeX</td></tr>
-            <tr><th scope="row">Spelling and grammar</th><td class="yes"><Checkmark size={20} />English (with grammar) and Swedish, checked in your browser</td><td>A spell checker; grammar suggestions through AI, 5 uses a day on Free, 10 on Student</td></tr>
+            <tr><th scope="row">Spelling and grammar</th><td class="yes"><Checkmark size={20} />English with grammar, plus French, German, Spanish and Swedish spelling, all checked in your browser</td><td>A spell checker; grammar suggestions through AI, 5 uses a day on Free, 10 on Student</td></tr>
             <tr><th scope="row">Comments</th><td class="yes"><Checkmark size={20} />Yes</td><td class="yes"><Checkmark size={20} />Yes</td></tr>
             <tr><th scope="row">Templates</th><td class="yes"><Checkmark size={20} />Yes, a small library that grows</td><td class="yes"><Checkmark size={20} />Yes, thousands</td></tr>
             <tr><th scope="row">Version history</th><td>On its way</td><td class="paid"><Locked size={16} />24 hours on Free, full on Student</td></tr>

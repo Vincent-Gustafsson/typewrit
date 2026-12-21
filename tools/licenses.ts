@@ -33,7 +33,7 @@ for (const f of walk('build').filter((f) => f.endsWith('.map')))
     }
   }
 // What loads without being in a source map: the fonts and the two WebAssembly engines
-const extra = ['@fontsource/ibm-plex-sans', '@fontsource/ibm-plex-mono', 'katex', 'harper.js', '@farscrl/hunspell-wasm', 'dictionary-sv', '@myriaddreamin/typst.ts'];
+const extra = ['@fontsource/ibm-plex-sans', '@fontsource/ibm-plex-mono', 'katex', 'harper.js', '@farscrl/hunspell-wasm', 'dictionary-sv', 'dictionary-es', 'dictionary-fr', 'dictionary-de', '@myriaddreamin/typst.ts'];
 for (const e of extra) bundled.add(e);
 const names = [...bundled].sort();
 
@@ -73,8 +73,9 @@ const noticeFor = (needle: string) => {
 };
 const gpl = read('/usr/share/common-licenses/GPL-3').trim();
 const lgpl = read('/usr/share/common-licenses/LGPL-3').trim();
+const mpl2 = read('/usr/share/common-licenses/MPL-2.0').trim();
 
-const harper = pkg('harper.js'), dict = pkg('dictionary-sv'), typst = pkg('@myriaddreamin/typst.ts');
+const harper = pkg('harper.js'), dict = pkg('dictionary-sv'), dictEs = pkg('dictionary-es'), dictFr = pkg('dictionary-fr'), dictDe = pkg('dictionary-de'), typst = pkg('@myriaddreamin/typst.ts');
 const out: string[] = [];
 out.push(`typewrit: open-source licences and notices
 
@@ -87,7 +88,7 @@ out.push(`Harper ${harper.version}: English spelling and grammar
   Licence: Apache License 2.0 (text in section 4, under harper.js). Source: https://github.com/Automattic/harper
   Copyright: Harper contributors. It is loaded as WebAssembly together with the word list Harper ships.
 
-Hunspell ${hunspellVersion}: Swedish spelling engine, compiled to WebAssembly with @farscrl/hunspell-wasm (MIT, section 4)
+Hunspell ${hunspellVersion}: the spelling engine for Swedish, Spanish, French and German, compiled to WebAssembly with @farscrl/hunspell-wasm (MIT, section 4)
   Hunspell is tri-licensed (MPL 1.1, GPL 2.0 or later, LGPL 2.1 or later). typewrit uses it under the Mozilla Public
   License 1.1 (text in section 6). Source code of this version: https://github.com/hunspell/hunspell/tree/v${hunspellVersion}
   Source of the WebAssembly build: https://github.com/farscrl/hunspell-wasm
@@ -95,11 +96,31 @@ Hunspell ${hunspellVersion}: Swedish spelling engine, compiled to WebAssembly wi
 
 ${hunspellNotice.replace(/^/gm, '    ')}
 
-Swedish dictionary (dictionary-sv ${dict.version}): the word list for the Swedish spell checker
-  Maintained by Göran Andersson <goran@init.se>. Copyright © 2003-19 Göran Andersson <goran@init.se>.
-  Licence: GNU Lesser General Public License version 3 (text in section 7, which builds on the GNU GPL version 3).
-  The files are served unchanged, as index.aff and index.dic, from the npm package ${dict.name} (packaged by Titus Wormer).
-  Source: ${dict.repository}`);
+Word lists for the Hunspell spell checker (served unchanged from the npm packages, as index.aff and index.dic;
+the files are plain text and are themselves the source). All four are packaged by Titus Wormer from
+https://github.com/wooorm/dictionaries (source of each: that repository, folder dictionaries/<code>).
+
+  Swedish (dictionary-sv ${dict.version})
+    Maintained by Göran Andersson <goran@init.se>. Copyright © 2003-19 Göran Andersson <goran@init.se>.
+    Licence: GNU Lesser General Public License version 3 (text in section 7, which builds on the GNU GPL version 3).
+    Source: https://github.com/wooorm/dictionaries/tree/main/dictionaries/sv
+
+  Spanish (dictionary-es ${dictEs.version})
+    "Diccionario para corrección ortográfica en español" for LibreOffice / Apache OpenOffice (es_ES), by its authors
+    (see the notice in section 4). Offered under the GNU GPL 3, the GNU LGPL 3 or the Mozilla Public License 1.1;
+    typewrit uses it under the Mozilla Public License 1.1 (section 6).
+    Source: https://github.com/wooorm/dictionaries/tree/main/dictionaries/es
+
+  French (dictionary-fr ${dictFr.version})
+    "Dictionnaires orthographiques français" by Olivier R. and contributors, from Grammalecte (https://grammalecte.net/).
+    Licence: Mozilla Public License 2.0 (text in section 9).
+    Source: https://github.com/wooorm/dictionaries/tree/main/dictionaries/fr
+
+  German (dictionary-de ${dictDe.version})
+    igerman98, Copyright (C) 1999-2016 Björn Jacke <bjoern@j3e.de>. Licence: GNU General Public License version 2 or
+    3, used here under version 3 (text in section 8). The word list is data that Hunspell reads; it is not linked into
+    typewrit's code. Source: https://github.com/wooorm/dictionaries/tree/main/dictionaries/de
+    and https://www.j3e.de/ispell/igerman98/`);
 
 out.push(section('2. Typst (the compiler that makes the preview of Typst projects, in WebAssembly)'));
 out.push(`Typst: Apache License 2.0. Source: https://github.com/typst/typst
@@ -133,11 +154,13 @@ const monaco = read('node_modules/monaco-editor/ThirdPartyNotices.txt').trim();
 out.push(section('5. Notices that come with Monaco Editor (the code editor), for what it includes'));
 out.push(monaco);
 
-out.push(section('6. Mozilla Public License 1.1 (Hunspell)'));
+out.push(section('6. Mozilla Public License 1.1 (Hunspell, and the Spanish word list)'));
 out.push(mpl.trim());
-out.push(section('7. GNU Lesser General Public License, version 3 (Swedish dictionary)'));
+out.push(section('7. GNU Lesser General Public License, version 3 (Swedish word list)'));
 out.push(lgpl);
-out.push(section('8. GNU General Public License, version 3 (what the LGPL builds on; also New Computer Modern)'));
+out.push(section('8. GNU General Public License, version 3 (what the LGPL builds on; also New Computer Modern and the German word list)'));
 out.push(gpl);
+out.push(section('9. Mozilla Public License 2.0 (French word list)'));
+out.push(mpl2);
 writeFileSync('static/licenses.txt', out.join('\n') + '\n');
 console.log(`static/licenses.txt: ${names.length} packages, ${Math.round(out.join('\n').length / 1024)} KB`);

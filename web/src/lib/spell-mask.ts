@@ -1,14 +1,14 @@
 // What the spell checker reads: the prose of one file. Everything that is not prose (LaTeX commands,
 // math, code, labels, citation keys, paths) is replaced by spaces, so every offset in the result is
 // also an offset in the file. Markdown and Typst go to Harper as they are: it has parsers for both.
-// Hunspell (Swedish) only knows words, so for it those two are masked here too.
+// Hunspell (every other language) only knows words, so for it those two are masked here too.
 import type { SpellLocale } from './spell';
 
 export type SpellLanguage = 'plaintext' | 'markdown' | 'typst';
 export type Prose = { text: string; language: SpellLanguage };
 
 export function proseOf(fileLanguage: string, src: string, locale: SpellLocale): Prose | undefined {
-  const harper = locale !== 'sv';
+  const harper = locale.startsWith('en');
   if (fileLanguage === 'markdown') return harper ? { text: src, language: 'markdown' } : { text: maskMarkdown(src), language: 'plaintext' };
   if (fileLanguage === 'typst') return harper ? { text: src, language: 'typst' } : { text: maskTypst(src), language: 'plaintext' };
   if (fileLanguage === 'latex') return { text: maskLatex(src), language: 'plaintext' };
@@ -223,13 +223,18 @@ export function maskTypst(src: string) {
 
 // What a document says it is written in, used until someone picks a language for the project
 export function documentLocale(fileLanguage: string, src: string): SpellLocale | undefined {
+  // babel / polyglossia names, and Typst's and Markdown's language codes
   const named = (name: string): SpellLocale | undefined =>
     name === 'swedish' ? 'sv'
+    : name === 'spanish' ? 'es'
+    : /^(french|francais|frenchb|acadian)$/.test(name) ? 'fr'
+    : /^(german|ngerman|germanb|austrian|naustrian|swissgerman|nswissgerman)$/.test(name) ? 'de'
     : /^(british|UKenglish|australian|newzealand)$/.test(name) ? 'en-GB'
     : /^(english|american|USenglish|canadian)$/.test(name) ? 'en-US'
     : undefined;
-  const tag = (lang: string, region = '') =>
-    /^sv/i.test(lang) ? 'sv' : /^en/i.test(lang) ? (/gb|uk/i.test(`${lang} ${region}`) ? 'en-GB' : 'en-US') : undefined;
+  const tag = (lang: string, region = ''): SpellLocale | undefined =>
+    /^(sv|es|fr|de)(-|$)/i.test(lang) ? (lang.slice(0, 2).toLowerCase() as SpellLocale)
+    : /^en/i.test(lang) ? (/gb|uk/i.test(`${lang} ${region}`) ? 'en-GB' : 'en-US') : undefined;
   const head = src.slice(0, 20_000);
   if (fileLanguage === 'latex') {
     const preamble = head.replace(/(^|[^\\])%.*$/gm, '$1').split('\\begin{document}')[0];

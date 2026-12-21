@@ -9,7 +9,6 @@ import type { SpellRequest, SpellResult, SpellLint } from './spell';
 const SHOWN = new Set(['Spelling', 'Typo', 'Repetition', 'Grammar', 'Agreement']);
 // harper.js's SuggestionKind: Replace, Remove, InsertAfter
 const SUGGESTION = ['replace', 'remove', 'insert'] as const;
-const DIALECT = { 'en-US': Dialect.American, 'en-GB': Dialect.British, sv: Dialect.American }; // Swedish never comes here
 
 let linter: Promise<LocalLinter> | undefined;
 let words = '';
@@ -41,8 +40,9 @@ onmessage = async ({ data }: MessageEvent<SpellRequest>) => {
   const reply = (r: Omit<SpellResult, 'seq'>) => postMessage({ seq: data.seq, ...r } satisfies SpellResult);
   try {
     const l = await start();
-    if (DIALECT[data.locale] !== dialect) {
-      dialect = DIALECT[data.locale];
+    const wanted = data.locale === 'en-GB' ? Dialect.British : Dialect.American; // other languages never come here
+    if (wanted !== dialect) {
+      dialect = wanted;
       await l.setDialect(dialect);
       words = ''; // import the project's words again, in case the switch dropped them
     }

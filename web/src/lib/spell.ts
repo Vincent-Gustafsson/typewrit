@@ -1,5 +1,5 @@
 // The page's side of the spell checkers, each in its own worker: Harper for English (lib/spell.worker.ts), Hunspell for
-// Swedish (lib/spell-sv.worker.ts). Only the one the project's language needs is started, the first time something is checked.
+// the other languages (lib/spell-hunspell.worker.ts). Only the one the project's language needs is started, the first time something is checked.
 import { reportError } from './report';
 import type { SpellLanguage } from './spell-mask';
 
@@ -7,6 +7,9 @@ import type { SpellLanguage } from './spell-mask';
 export const spellLanguages = [
   { id: 'en-US', label: 'English (US)', menu: 'English (US)' },
   { id: 'en-GB', label: 'English (UK)', menu: 'English (UK)' },
+  { id: 'fr', label: 'French', menu: 'French (spelling only)' },
+  { id: 'de', label: 'German', menu: 'German (spelling only)' },
+  { id: 'es', label: 'Spanish', menu: 'Spanish (spelling only)' },
   { id: 'sv', label: 'Swedish', menu: 'Swedish (spelling only)' },
 ] as const;
 export type SpellLocale = (typeof spellLanguages)[number]['id'];
@@ -25,7 +28,7 @@ export type SpellRequest =
 export type SpellResult = { seq: number; lints?: SpellLint[]; suggestions?: string[]; failure?: string };
 
 type Engine = 'harper' | 'hunspell';
-const engineOf = (locale: SpellLocale): Engine => (locale === 'sv' ? 'hunspell' : 'harper');
+const engineOf = (locale: SpellLocale): Engine => (locale.startsWith('en') ? 'harper' : 'hunspell');
 
 export class Spell {
   private worker?: Worker;
@@ -70,7 +73,7 @@ export class Spell {
     // Vite only bundles a worker whose URL is written out like this
     const worker = engine === 'harper'
       ? new Worker(new URL('./spell.worker.ts', import.meta.url), { type: 'module' })
-      : new Worker(new URL('./spell-sv.worker.ts', import.meta.url), { type: 'module' });
+      : new Worker(new URL('./spell-hunspell.worker.ts', import.meta.url), { type: 'module' });
     worker.onerror = (ev) => this.fail(engine, ev.message || 'Spell check worker error');
     worker.onmessage = ({ data }: MessageEvent<SpellResult>) => {
       if (data.failure) return this.fail(engine, data.failure);
